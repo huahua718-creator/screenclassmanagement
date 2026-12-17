@@ -315,11 +315,7 @@
           <div>
             <h2 class="text-lg sm:text-xl font-black tracking-wide">學生照片拍照與 AI 配對</h2>
             <div class="flex items-center gap-2 mt-0.5 text-xs text-indigo-100">
-              <span>🤖 視覺模型：</span>
-              <span id="modelNameBadge" class="bg-indigo-900/70 border border-indigo-400 px-2 py-0.5 rounded font-mono font-bold text-white">gemini-2.5-flash</span>
-              <button onclick="manualSearchModel()" class="underline hover:text-amber-300 text-[11px] ml-1 flex items-center gap-0.5">
-                🔍 聯網重搜最新模型
-              </button>
+              <span>🤖 辨識來源</span><span id="modelNameBadge">班級金鑰優先</span>
             </div>
           </div>
         </div>
@@ -333,6 +329,10 @@
 
 
 
+      <div class="p-2 text-sm bg-white">
+        <label id="studentPassLabel">教師班務通行碼 <input id="studentPass" type="password" class="border rounded p-1" placeholder="班務權限 B2" autocomplete="off" maxlength="64"></label>
+        <p>自動辨識會將照片送交 Gemini 讀取紙牌。照片存入 Google Drive，知道連結者可檢視。請先取得同意。</p>
+      </div>
       <!-- 說明引導橫幅 -->
       <div class="bg-amber-50 border-b border-amber-200 p-3 sm:p-4 text-xs sm:text-sm text-amber-900 flex items-start gap-2.5 flex-shrink-0">
         <span class="text-lg">💡</span>
@@ -906,7 +906,6 @@
       isEditMode: false,
       selectedStudentId: null,
       grid: [],              // 2D 陣列: { student, isAisle, isCovered, isDrawn }
-      latestGeminiModel: localStorage.getItem('GEMINI_LATEST_MODEL') || 'gemini-2.5-flash',
       isPollingEnabled: true
     };
 
@@ -982,7 +981,6 @@
     // =========================================================================
     window.onload = async function() {
       updateClassCodeBadgeUI();
-      updateModelUI(state.latestGeminiModel);
 
       // 0. 若網址帶有 code 參數，向中央名錄換取 GAS 網址 (查詢一次，終身直連)
       const urlParams = new URLSearchParams(window.location.search);
@@ -1007,8 +1005,6 @@
         }
       }
 
-      // 1. 聯網確認最新 Gemini 模型
-      searchLatestGeminiModel();
 
       // 2. 向雲端同步學生名單與座位資料
       await syncWithCloudData();
@@ -1653,33 +1649,6 @@
     // =========================================================================
     // 🤖 GEMINI API 模型探索函式 (透過 GAS 後端安全取得最新可用模型)
     // =========================================================================
-    async function searchLatestGeminiModel() {
-      const defaultModel = "gemini-2.5-flash";
-      updateModelUI('查詢最新模型中...');
-
-      try {
-        const res = await callBackend('searchLatestGeminiModel');
-        if (res && res.success && res.model) {
-          state.latestGeminiModel = res.model;
-          localStorage.setItem('GEMINI_LATEST_MODEL', res.model);
-          updateModelUI(res.model);
-          return res.model;
-        }
-      } catch (err) {
-        console.warn("⚠️ 查詢 Gemini 模型失敗，使用預設值:", err);
-      }
-
-      state.latestGeminiModel = defaultModel;
-      updateModelUI(defaultModel);
-      return defaultModel;
-    }
-
-    function manualSearchModel() {
-      searchLatestGeminiModel().then(m => {
-        alert(`已完成查詢！當前使用 Gemini 視覺模型：【${m}】`);
-      });
-    }
-
     function updateModelUI(name) {
       const badge = document.getElementById('modelNameBadge');
       if (badge) badge.innerText = name;
@@ -1808,6 +1777,9 @@
     }
 
     function handleFileSelected(event) {
+      if(!isDemoMode() && !document.getElementById('studentPass').value.trim()) {
+        event.target.value=''; document.getElementById('studentPass').focus(); alert('請先輸入教師班務通行碼'); return;
+      }
       const files = event.target.files;
       if (!files || files.length === 0) return;
       for (let i = 0; i < files.length; i++) {
@@ -1817,11 +1789,10 @@
     }
 
     async function executeUploadAndRecognition(task) {
-      // 1. 確保最新模型已先被搜尋確認
-      const modelToUse = await searchLatestGeminiModel();
-
-      // 2. 統一由 GAS 後端調用 Gemini 視覺辨識 (與手寫送出相同邏輯)，安全免曝露金鑰
+      const pass = isDemoMode() ? '' : document.getElementById('studentPass').value.trim();
+      if(!isDemoMode() && !pass) throw Error('請輸入教師班務通行碼後重試');
       const res = await callBackend('uploadStudentPhoto', {
+        pass, classCode:localStorage.getItem('CLASS_CODE')||'',
         base64Image: task.base64,
         mimeType: 'image/jpeg',
         manualSeatNo: task.manualSeatNo || null,
@@ -1829,6 +1800,7 @@
       });
 
       if (res && res.success) {
+        updateModelUI(res.modelUsed || 'Gemini');
         task.status = 'success';
         task.seatNumber = res.seatNumber;
         task.studentName = res.name;
@@ -1843,7 +1815,7 @@
     }
 
     function updateStudentLocalData(seatNo, name, photoUrl) {
-      let matched = state.allStudents.find(s => String(s.id) === String(seatNo));
+      let matched = state.allStudents.find(s => Number(s.id) === Number(seatNo));
       if (matched) {
         matched.photoUrl = photoUrl;
         if (name) matched.name = name;
@@ -1851,7 +1823,7 @@
 
       state.grid.forEach(row => {
         row.forEach(cell => {
-          if (cell.student && String(cell.student.id) === String(seatNo)) {
+          if (cell.student && Number(cell.student.id) === Number(seatNo)) {
             cell.student.photoUrl = photoUrl;
             if (name) cell.student.name = name;
             highlightSeatCell(cell.student.id);
@@ -1966,7 +1938,7 @@
       const task = photoQueue.tasks.find(t => t.id === currentManualTaskId);
       if (!task) return;
 
-      const student = state.allStudents.find(s => String(s.id) === String(seatNo));
+      const student = state.allStudents.find(s => Number(s.id) === Number(seatNo));
       const studentName = student ? student.name : `學生${seatNo}`;
 
       task.manualSeatNo = seatNo;
@@ -2006,7 +1978,7 @@
       for (const [seatNo, photoUrl] of Object.entries(res.photos)) {
         if (!photoUrl) continue;
 
-        const student = state.allStudents.find(s => String(s.id) === String(seatNo));
+        const student = state.allStudents.find(s => Number(s.id) === Number(seatNo));
         if (student && student.photoUrl !== photoUrl) {
           student.photoUrl = photoUrl;
           hasNewPhoto = true;
@@ -2014,7 +1986,7 @@
 
         state.grid.forEach(row => {
           row.forEach(cell => {
-            if (cell.student && String(cell.student.id) === String(seatNo)) {
+            if (cell.student && Number(cell.student.id) === Number(seatNo)) {
               if (cell.student.photoUrl !== photoUrl) {
                 cell.student.photoUrl = photoUrl;
                 hasNewPhoto = true;
@@ -2031,11 +2003,13 @@
     }
 
     function openPhotoModal() {
+      document.getElementById('studentPassLabel').hidden=isDemoMode();
       document.getElementById('photoModal').classList.remove('hidden');
       renderQueueUI();
     }
 
     function closePhotoModal() {
+      document.getElementById('studentPass').value='';
       document.getElementById('photoModal').classList.add('hidden');
     }
 

@@ -1372,6 +1372,8 @@
     <div class="modal-box" style="text-align:center;">
       <h3 style="margin-bottom:15px;">🎙️ 班級記事語音錄音</h3>
       <p style="color:#64748b; margin-bottom:20px;">請直接講出「明天考國語第一課」、「明天交數習」等內容</p>
+      <label id="generalVoicePassLabel">教師班務通行碼<input id="generalVoicePass" type="password" class="plan-input" maxlength="64" autocomplete="off" placeholder="班務權限 B2"></label>
+      <p style="margin:8px">錄音上限 60 秒，停止後送交 Gemini 辨識。</p>
       <button id="generalRecordBtn" class="btn-warning" style="width:100%; padding:15px; font-size:1.2rem;" onclick="toggleGeneralRecording()">🎤 開始錄音</button>
       <button class="btn-outline" style="color:#333; margin-top:15px; width:100%;" onclick="closeGeneralAudioModal()">關閉</button>
     </div>
@@ -1417,6 +1419,8 @@
         <p style="color:#64748b; font-size:0.85rem; margin-bottom:15px; background:#f1f5f9; padding:10px; border-radius:6px;">
           💡 <b>語音示範：</b>「理化講義缺交：5號 20號 40號」或「國語習作 3號 7號」
         </p>
+      <label id="missingVoicePassLabel">教師班務通行碼<input id="missingVoicePass" type="password" class="plan-input" maxlength="64" autocomplete="off" placeholder="班務權限 B2"></label>
+      <p style="margin:8px">錄音上限 60 秒，停止後送交 Gemini 辨識。</p>
         <div style="display:flex; gap:10px;">
           <button class="btn-outline" style="color:#333; flex:1;" onclick="closeMissingModal()">取消</button>
           <button id="missingRecordBtn" class="btn-warning" style="flex:2;" onclick="toggleMissingRecording()">🎤 開始錄音</button>
@@ -1783,7 +1787,7 @@
           <li>建立副本並開啟，等上方出現<strong>「班務大屏」</strong>選單。若未出現，請重新整理。系統會自動建立課表、輪值及班務權限等分頁。</li>
           <li>選<strong>「擴充功能 → Apps Script → 部署 → 新增部署作業」</strong>，選網頁應用程式、執行身分「我」、存取權「所有人」，依 Google 提示授權。</li>
           <li>回到副本，選<strong>「班務大屏 → 部署後取得六碼與連結」</strong>。也可將部署網址貼到下方註冊頁。</li>
-          <li>教師通行碼在「班務權限」B2，請妥善保管。完成六碼註冊並通過部署驗證後，即可用教師通行碼使用手寫與課表備援，無須填寫 Gemini 金鑰。</li>
+          <li>教師通行碼在「班務權限」B2，請妥善保管。完成六碼註冊並通過部署驗證後，即可用教師通行碼使用手寫、課表、語音及學生照片座號牌辨識備援，無須填寫 Gemini 金鑰。</li>
         </ol>
       </div>
 
@@ -2241,7 +2245,7 @@
         const bodyPayload = isDemo
           ? { action, tenantId: getDemoTenantId(), ...payload }
           : { action, ...payload };
-        if (!isDemo && ['processHandwritingImage','recognizeSchedule'].includes(action)) {
+        if (!isDemo && ['processHandwritingImage','recognizeSchedule','processAudioInput','processMissingAudio'].includes(action)) {
           bodyPayload.classCode = localStorage.getItem('CLASS_CODE') || '';
         }
 
@@ -2863,6 +2867,40 @@ function closeSystemSettingsModal() {
       return '';
     }
 
+    // Standard PCM WAV for Chrome WebM/Opus and Safari MP4 recordings.
+    async function voicePayload(blob) {
+      const rate = 16000;
+      const decode = new OfflineAudioContext(1, 1, rate);
+      const buffer = await decode.decodeAudioData(await blob.arrayBuffer());
+      if (!buffer.length || buffer.duration > 60) throw Error('請錄製 60 秒以內的語音');
+      const context = new OfflineAudioContext(1, buffer.length, rate);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.start();
+      const samples = (await context.startRendering()).getChannelData(0);
+      const bytes = new DataView(new ArrayBuffer(44 + samples.length * 2));
+      const tag = (i, name) => [...name].forEach((c,j)=>bytes.setUint8(i+j,c.charCodeAt(0)));
+      tag(0,'RIFF');
+      bytes.setUint32(4,bytes.byteLength-8,true);
+      tag(8,'WAVEfmt ');
+      bytes.setUint32(16,16,true);
+      bytes.setUint16(20,1,true);
+      bytes.setUint16(22,1,true);
+      bytes.setUint32(24,rate,true);
+      bytes.setUint32(28,rate*2,true);
+      bytes.setUint16(32,2,true);
+      bytes.setUint16(34,16,true);
+      tag(36,'data');
+      bytes.setUint32(40,samples.length*2,true);
+      samples.forEach((v,i)=>bytes.setInt16(44+i*2,Math.max(-1,Math.min(1,v))*32767,true));
+      return new Blob([bytes],{type:'audio/wav'});
+    }
+
+    function voiceSource(res) {
+      return res.recognitionSource==='vercel'?'（Vercel 備援）':res.recognitionSource==='class'?'（班級金鑰）':'';
+    }
+
     async function startAudioRecording() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         alert("⚠️ 您的瀏覽器不支援麥克風存取。");
@@ -3413,15 +3451,25 @@ async function submitHandwriting() {
 }
 
     /* ================= 教師端語音錄音 ================= */
-    function openGeneralAudioModal() { document.getElementById('generalAudioModal').style.display = 'flex'; }
+    function openGeneralAudioModal() {
+      document.getElementById('generalVoicePassLabel').hidden=isDemoMode();
+      document.getElementById('generalAudioModal').style.display = 'flex'; }
     function closeGeneralAudioModal() { 
-      if(isGeneralRecording) toggleGeneralRecording();
+      if (isGeneralRecording) {
+        mediaRecorder.onstop = null;
+        toggleGeneralRecording();
+        stopStreamTracks();
+      }
+      document.getElementById('generalVoicePass').value='';
       document.getElementById('generalAudioModal').style.display = 'none'; 
     }
 
     async function toggleGeneralRecording() {
       const btn = document.getElementById('generalRecordBtn');
       if (!isGeneralRecording) {
+        const field = document.getElementById('generalVoicePass');
+        const pass = isDemoMode() ? '' : field.value.trim();
+        if (!isDemoMode() && !pass) { field.focus(); return; }
         const audioSetup = await startAudioRecording();
         if (!audioSetup) return;
 
@@ -3434,17 +3482,19 @@ async function submitHandwriting() {
           stopStreamTracks();
           showLoading("Gemini Audio 正在分析語音...");
           const reader = new FileReader();
-          reader.readAsDataURL(new Blob(audioChunks, { type: currentMimeType }));
+          const recording = new Blob(audioChunks, { type: currentMimeType });
+          try { reader.readAsDataURL(isDemoMode() ? recording : await voicePayload(recording)); }
+          catch (err) { onError(err); return; }
           reader.onloadend = async () => {
             try {
               const res = await callGAS('processAudioInput', {
                 base64Audio: reader.result,
-                mimeType: currentMimeType,
+                mimeType: isDemoMode() ? currentMimeType : 'audio/wav', pass,
                 todayStr: todayStr
               });
               hideLoading(); closeGeneralAudioModal();
               if (res.success) {
-                alert(`語音登錄完成！共新增 ${res.added} 筆提醒事項`);
+                alert(`語音登錄完成！共新增 ${res.added} 筆提醒事項${voiceSource(res)}`);
               } else {
                 alert("分析失敗：" + res.error);
               }
@@ -3452,6 +3502,9 @@ async function submitHandwriting() {
           };
         };
 
+        const recorder = mediaRecorder;
+        const cutoff = setTimeout(()=>{ if (recorder.state==='recording') btn.click(); },59000);
+        recorder.addEventListener('stop',()=>clearTimeout(cutoff),{once:true});
         mediaRecorder.start();
         isGeneralRecording = true;
         btn.innerText = '🛑 停止並傳送'; btn.className = 'btn-danger';
@@ -3787,6 +3840,8 @@ async function openReminders() {
 
     /* ================= 缺交語音登記 Modal ================= */
     async function openMissingModal() {
+      document.getElementById('missingVoicePassLabel').hidden=isDemoMode();
+
       document.getElementById('missingModal').style.display = 'flex';
       switchMissingTab('text');
       
@@ -3807,7 +3862,12 @@ async function openReminders() {
     }
 
     function closeMissingModal() {
-      if (isMissingRecording) toggleMissingRecording();
+      if (isMissingRecording) {
+        mediaRecorder.onstop = null;
+        toggleMissingRecording();
+        stopStreamTracks();
+      }
+      document.getElementById('missingVoicePass').value='';
       document.getElementById('missingModal').style.display = 'none'; 
       document.getElementById('seatInputText').value = '';
       document.getElementById('itemCustomText').value = '';
@@ -3843,7 +3903,7 @@ async function openReminders() {
         hideLoading();
         closeMissingModal();
         if (res.success) {
-          alert(`登記成功！新增 ${res.count} 位缺交記錄`);
+          alert(`登記成功！新增 ${res.count} 位缺交記錄${voiceSource(res)}`);
         } else {
           alert("登記失敗：" + res.error);
         }
@@ -3855,6 +3915,9 @@ async function openReminders() {
       const btn = document.getElementById('missingRecordBtn');
 
       if (!isMissingRecording) {
+        const field = document.getElementById('missingVoicePass');
+        const pass = isDemoMode() ? '' : field.value.trim();
+        if (!isDemoMode() && !pass) { field.focus(); return; }
         const audioSetup = await startAudioRecording();
         if (!audioSetup) return;
 
@@ -3867,12 +3930,14 @@ async function openReminders() {
           stopStreamTracks();
           showLoading("Gemini 正在辨識作業與座號...");
           const reader = new FileReader();
-          reader.readAsDataURL(new Blob(audioChunks, { type: currentMimeType }));
+          const recording = new Blob(audioChunks, { type: currentMimeType });
+          try { reader.readAsDataURL(isDemoMode() ? recording : await voicePayload(recording)); }
+          catch (err) { onError(err); return; }
           reader.onloadend = async () => {
             try {
               const res = await callGAS('processMissingAudio', {
                 base64Audio: reader.result,
-                mimeType: currentMimeType,
+                mimeType: isDemoMode() ? currentMimeType : 'audio/wav', pass,
                 defaultItem: selectedItem,
                 todayStr: todayStr
               });
@@ -3886,6 +3951,9 @@ async function openReminders() {
           };
         };
 
+        const recorder = mediaRecorder;
+        const cutoff = setTimeout(()=>{ if (recorder.state==='recording') btn.click(); },59000);
+        recorder.addEventListener('stop',()=>clearTimeout(cutoff),{once:true});
         mediaRecorder.start();
         isMissingRecording = true;
         btn.innerText = '🛑 停止並傳送'; btn.className = 'btn-danger';

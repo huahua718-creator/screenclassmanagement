@@ -42,6 +42,11 @@ test('Vercel validates credentials, image and durable quota before calling Gemin
     assert.equal(options.headers['x-goog-api-key'], env.GEMINI_FALLBACK_API_KEY);
     const payload = JSON.parse(options.body);
     assert.equal(payload.generationConfig.maxOutputTokens, 2048);
+    const schema=payload.generationConfig.responseSchema;
+    if(schema.type==='ARRAY'||schema.properties.studentNos||schema.properties.seat_number) {
+      assert(!options.body.includes('untrusted'));
+      return Response.json(geminiResult);
+    }
     if (payload.generationConfig.responseSchema.properties.rows) {
       assert.match(payload.contents[0].parts[0].text, /課表/);
       assert(!options.body.includes('untrusted'));
@@ -95,6 +100,22 @@ test('Vercel validates credentials, image and durable quota before calling Gemin
   quotaResult = 60;
   assert.equal((await send(schedule)).status, 429);
   quotaResult = 0;
+  const wav=Buffer.from('524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000','hex');
+  for (const task of ['audio','missingAudio','studentPhoto']) {
+    const body={...image,task,prompt:'untrusted'};
+    if(task!=='studentPhoto'){
+      assert.equal((await send(body)).status,400);
+      body.mimeType='audio/wav';
+      assert.equal((await send(body)).status,400);
+      body.imageBase64=wav.toString('base64');
+    }
+    assert.equal((await send(body,'invalid')).status,401);
+    assert.equal((await send(body)).status,200);
+    assert.deepEqual(sharedKeys.at(-1),sharedKeys[0]);
+    quotaResult=60;
+    assert.equal((await send(body)).status,429);
+    quotaResult=0;
+  }
   rows[0][0] = '=bad';
   assert.equal((await send(schedule)).status, 502);
   firstModelUnavailable = true;
@@ -296,4 +317,32 @@ test('enrollment verifies the exact registered deployment, token and shared quot
   assert.equal((await send()).status,401);
   assert.equal(relay,3);
   assert.equal(quota,3);
+});
+
+test('teacher-only voice and photo processing keeps class-key errors local', () => {
+  const gas=vm.createContext({CacheService:{getScriptCache:()=>({get:()=>0,remove:()=>{}})}});
+  vm.runInContext(readFileSync('Code.gs','utf8'),gas);
+  const sheet={getRange:()=>({getDisplayValues:()=>[['teacher1'],['officer1']]})};
+  for(const action of ['processAudioInput','processMissingAudio','uploadStudentPhoto']) {
+    assert.throws(()=>gas.plannerAuthorize_(sheet,{action,pass:'officer1'}),/僅限教師/);
+    assert.equal(gas.plannerAuthorize_(sheet,{action,pass:'teacher1'}),'教師');
+  }
+  let fallback=0;
+  gas.getGeminiApiKey=strict=>{assert.equal(strict,true);return 'local'};
+  gas.UrlFetchApp={fetch:(url,opts)=>{
+    assert.equal(opts.headers['x-goog-api-key'],'local');
+    return {getResponseCode:()=>403};
+  }};
+  gas.requestFallbackOcr_=()=>{fallback++;return JSON.stringify({targetItem:'',studentNos:['05','5','8'],targetDate:image.date})};
+  const data={todayStr:image.date,base64Audio:'AAAA',mimeType:'audio/wav',action:'processMissingAudio',defaultItem:'自然習作'};
+  for(const task of ['audio','missingAudio','studentPhoto']){
+    assert.throws(()=>gas.mediaRecognition_(data,task,{data:'AAAA'}),/403/);
+  }
+  assert.equal(fallback,0);
+  gas.getGeminiApiKey=()=>'';
+  gas.saveNewMissingRecords=(item,seats)=>{assert.equal(item,'自然習作');assert.deepEqual([...seats],['05','08']);return {count:2}};
+  assert.equal(gas.processVoice_(data).count,2);
+  assert.equal(fallback,1);
+  assert.throws(()=>gas.mediaText_(' =bad'));
+  assert.throws(()=>gas.mediaDate_('2026-02-30'));
 });
