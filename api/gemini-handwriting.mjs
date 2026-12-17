@@ -191,7 +191,11 @@ export default {
     }
     let hash = clients && Object.hasOwn(clients, clientId) ? clients[clientId] : null;
     const automatic = /^auto-([a-z0-9]{6})$/.exec(clientId);
-    if (automatic && (hash === true || (hash === null && process.env.GEMINI_AUTO_ENROLL === 'true'))) {
+    // Only production opts in by default. Explicit project and class overrides still win.
+    const autoEnroll = process.env.GEMINI_AUTO_ENROLL === undefined
+      ? process.env.VERCEL_ENV === 'production'
+      : process.env.GEMINI_AUTO_ENROLL === 'true';
+    if (automatic && (hash === true || (hash === null && autoEnroll))) {
       if (!redisUrl || !redisToken) return reply(503, { error: 'backup_unavailable' });
       try {
         hash = await registeredDigest(automatic[1].toUpperCase(), redisUrl, redisToken);

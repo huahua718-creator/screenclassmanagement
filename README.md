@@ -57,7 +57,7 @@ flowchart LR
 
 手寫與課表辨識優先使用班級 `Settings` 或指令碼屬性的 `GEMINI_API_KEY`。兩處都沒有設定時，已開通備援的班級可使用共用額度。新版自動配發班級憑證，手寫與課表使用教師班務通行碼確認，原有手寫專用碼可繼續使用。語音及學生照片辨識仍需自備金鑰。
 
-**管理端**　預設保留核准制。新版班級在 GEMINI_FALLBACK_CLIENTS 加入 "auto-六碼小寫":true 即可，班級端不用再填屬性。GEMINI_AUTO_ENROLL=true 會開放所有通過中央名錄回查的部署（包括自行註冊的部署），如需停用個別班級將該鍵設為 false。回查只取獨立憑證的 SHA-256 摘要，暫存一小時。六碼本身不能當作備援憑證。備援僅限手寫及課表，沿用每班與全站配額。以下第 2、3 步僅供使用舊版手動憑證的班級。
+**管理端**　正式站（VERCEL_ENV=production）預設開放所有完成六碼註冊且通過部署回查的新班級。預覽和本機預設關閉。GEMINI_AUTO_ENROLL=false 可恢復逐班核准，true 可明確啟用。GEMINI_FALLBACK_CLIENTS 中的 "auto-六碼小寫" 設為 false 可停用個別班級，true 可逐班許可，仍須通過驗證。回查只取獨立憑證的 SHA-256 摘要，暫存一小時。六碼本身不能當作備援憑證。備援僅限手寫及課表，沿用每班與全站配額。以下第 2、3 步僅供使用舊版手動憑證的班級。
 
 1. 在 `screenclass.vercel.app` 所屬的 Vercel 專案，為 Production 設定 `GEMINI_FALLBACK_API_KEY`（Secret）和 `GEMINI_FALLBACK_CLIENTS`。連接 Vercel Marketplace 的 Upstash Redis，使用自動注入的 `KV_REST_API_URL` 與 `KV_REST_API_TOKEN`。若採手動連接，則設定 `UPSTASH_REDIS_REST_URL` 與 `UPSTASH_REDIS_REST_TOKEN`（Secret）。Redis 使用可寫入的 REST 憑證，供各個函式執行個體共用計數。設定完成後重新部署。
 2. 為每班選一個以小寫英數起頭、只含小寫英數與連字號、最多 48 字元的識別字，產生一個 32 位元組的隨機值並以小寫十六進位表示。`GEMINI_FALLBACK_CLIENTS` 是 JSON 物件，鍵是班級識別字，值是對該十六進位**字串**做 SHA-256 得到的小寫十六進位摘要。新增班級時保留既有項目。班級 Apps Script 的 `GEMINI_FALLBACK_TOKEN` 依 `<識別字>.<隨機值>` 格式設定。

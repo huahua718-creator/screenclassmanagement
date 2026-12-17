@@ -284,10 +284,16 @@ test('enrollment verifies the exact registered deployment, token and shared quot
   registered=endpoint;
   assert.equal((await send()).status,200);
   env.GEMINI_FALLBACK_CLIENTS='{}';
+  env.VERCEL_ENV='preview';
+  assert.equal((await send()).status,401);
+  env.VERCEL_ENV='production';
+  assert.equal((await send()).status,200);
+  env.GEMINI_AUTO_ENROLL='false';
+  assert.equal((await send()).status,401);
   env.GEMINI_AUTO_ENROLL='true';
   assert.equal((await send()).status,200);
   env.GEMINI_FALLBACK_CLIENTS='{"auto-abc987":false}';
   assert.equal((await send()).status,401);
-  assert.equal(relay,2);
-  assert.equal(quota,2);
+  assert.equal(relay,3);
+  assert.equal(quota,3);
 });
