@@ -2948,7 +2948,8 @@ function initTeacherSchedule() {
         input.placeholder='空堂';
         preview.append(input);
       });
-      status.textContent='請逐格核對，往下滑確認儲存。本週調課會保留。';
+      const source=result.recognitionSource==='vercel'?'Vercel 備援':result.recognitionSource==='class'?'班級金鑰':'Gemini';
+      status.textContent=source+'辨識完成。請逐格核對，往下滑確認儲存。本週調課會保留。';
       publish.hidden=false;
     } catch(err) {status.textContent=err.message||'無法開啟圖片，請改用 JPG 或 PNG。';}
     finally {lock(false);}

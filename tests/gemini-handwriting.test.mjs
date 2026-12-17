@@ -29,6 +29,7 @@ test('Vercel validates credentials, image and durable quota before calling Gemin
     if (url === (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL)) {
       assert.equal(options.headers.Authorization, `Bearer ${env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN}`);
       const [command, , keyCount, ...args] = JSON.parse(options.body);
+      sharedKeys.push(args.slice(0,4));
       assert.equal(command, 'EVAL');
       assert.equal(keyCount, 4);
       assert.match(args[0], /class:test-class:minute:/);
@@ -41,6 +42,11 @@ test('Vercel validates credentials, image and durable quota before calling Gemin
     assert.equal(options.headers['x-goog-api-key'], env.GEMINI_FALLBACK_API_KEY);
     const payload = JSON.parse(options.body);
     assert.equal(payload.generationConfig.maxOutputTokens, 2048);
+    if (payload.generationConfig.responseSchema.properties.rows) {
+      assert.match(payload.contents[0].parts[0].text, /課表/);
+      assert(!options.body.includes('untrusted'));
+      return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({rows})}]}}]});
+    }
     assert.match(payload.contents[0].parts[0].text, /2026-12-11/);
     if (firstModelUnavailable && url.includes('gemini-3.1-flash-lite')) {
       return Response.json({error: {code: 503}}, {status: 503});
@@ -49,6 +55,9 @@ test('Vercel validates credentials, image and durable quota before calling Gemin
   });
   t.mock.property(process, 'env', env);
   const requests = [];
+  const sharedKeys = [];
+  const rows=Array.from({length:8},()=>Array(5).fill('英文'));
+  const schedule={...image,task:'schedule',prompt:'untrusted'};
   let quotaResult = 0;
   let firstModelUnavailable = false;
   const send = (body = image, token = `test-class.${secret}`) => route.fetch(new Request('https://example.test/api', {
@@ -78,6 +87,16 @@ test('Vercel validates credentials, image and durable quota before calling Gemin
   delete env.UPSTASH_REDIS_REST_TOKEN;
   assert.equal((await send()).status, 200);
 
+  assert.equal((await send({...image,task:'other'})).status,400);
+  assert.equal((await send(schedule,'invalid')).status,401);
+  const response = await send(schedule);
+  assert.deepEqual(JSON.parse((await response.json()).text), {rows});
+  assert.deepEqual(sharedKeys.at(-1), sharedKeys.at(-2));
+  quotaResult = 60;
+  assert.equal((await send(schedule)).status, 429);
+  quotaResult = 0;
+  rows[0][0] = '=bad';
+  assert.equal((await send(schedule)).status, 502);
   firstModelUnavailable = true;
   assert.equal((await send()).status, 200);
   assert.equal(requests.at(-4), env.KV_REST_API_URL);
@@ -168,4 +187,44 @@ test('screen retries through the page dialog and displays both saved counts', as
   assert.deepEqual(calls, ['', accessCode]);
   assert.equal(input.value, '');
   assert.match(message, /提醒事項新增：1 筆\n缺交事項新增：2 筆/);
+});
+
+test('schedule OCR only falls back for a missing class key and validates the grid', () => {
+  const requests = [];
+  let key = 'own', status = 200;
+  const text = JSON.stringify({ rows: Array.from({length: 8}, () => Array(5).fill('國文')) });
+  const gas=vm.createContext({
+    Utilities: { formatDate: () => image.date },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: name =>
+      name === 'GEMINI_FALLBACK_TOKEN' ? 'test-class.' + secret : null }) },
+    UrlFetchApp: { fetch(url, options) {
+      requests.push(url);
+      const direct = url.includes('googleapis.com');
+      if (direct) assert.equal(options.headers['x-goog-api-key'], key);
+      else {
+        assert.equal(options.headers.Authorization, 'Bearer test-class.' + secret);
+        assert.deepEqual(JSON.parse(options.payload), {...image, task:'schedule'});
+        assert.equal(options.followRedirects,false);
+      }
+      return {getResponseCode:()=>status,getContentText:()=>JSON.stringify(direct ?
+        {candidates:[{content:{parts:[{text}]}}]} : {text})};
+    }}
+  });
+  vm.runInContext(readFileSync(new URL('../Code.gs', import.meta.url), 'utf8'),gas);
+  gas.getGeminiApiKey = strict => {assert.equal(strict,true);return key;};
+  const run=()=>gas.recognizeSchedule_('data:image/jpeg;base64,'+image.imageBase64);
+  assert.equal(run().recognitionSource,'class');
+  status=429;
+  assert.throws(run,/429/);
+  assert(requests.every(url=>url.includes('googleapis.com')));
+  key='';
+  assert.throws(run,/用量上限/);
+  status=200;
+  const result=run();
+  assert.equal(result.grid.length,40);
+  assert.equal(result.recognitionSource,'vercel');
+  assert.throws(()=>gas.scheduleResult_('{"rows":[]}', 'vercel'),/格式不完整/);
+  gas.getGeminiApiKey=()=>{throw Error('settings unavailable');};
+  assert.throws(run,/settings unavailable/);
+  assert.equal(requests.length,4);
 });
