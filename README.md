@@ -256,3 +256,10 @@ flowchart TD
 ### 維護及發布
 
 更新 Code.gs 的 CLASS_RELEASE_，執行 `node publish-release.mjs` 產生 release.json，執行 `node --test tests/*.test.mjs` 後一同提交。正式站與母範本需使用同一份 Code.gs。教師更新頁只從本站讀取發布檔案，直接從瀏覽器呼叫 Google API。Google Cloud OAuth 網頁用戶端限正式站來源，需啟用 Apps Script API，要求 script.projects 和 script.deployments 兩項授權。請留意 Google 對未驗證應用程式和各校帳號的限制。
+
+## 輕量化班級程式 2026.12.17.3
+
+- 網站 class-boards.mjs 負責提醒分週、日期標籤與缺交分組。舊班級未支援 readBoard 時自動沿用舊查詢。既有六碼、部署網址與試算表不變。
+- api/class-plan.mjs 計算課表格位、假日及輪值。班級端只傳日期、格位、輪值人數、順序索引與匿名異動，姓名、課名、六碼與憑證不傳入排程服務。班級端快取相同計算 60 秒。服務中斷時，新調課與代班會停止寫入，請稍後重試。
+- Code.gs 保留試算表存取、權限驗證、異動鎖、私人照片、辨識及金鑰優先順序。只改網站或相容的排程規則時，已升級班級不用重新部署。變更 GAS 時先執行 node publish-release.mjs 及 node --test tests/*.test.mjs，發布網站並確認服務後再同步母範本。
+- 舊班級由原部署者在教師端「班級系統更新」完成一次升級。OAuth 供更新程式與部署使用，日常看板不需取得該授權。更新前會備份，遇自訂程式會停止覆蓋。

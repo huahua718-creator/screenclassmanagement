@@ -2238,7 +2238,31 @@
       location.reload();
     }
 
-    async function callGAS(action, payload = {}) {
+    const boardClients=new Map();
+    async function currentBoards() {
+      if(!boardClients.has(GAS_WEB_APP_URL)){
+        const endpoint=GAS_WEB_APP_URL;
+        const {createBoards}=await import('./class-boards.mjs');
+        boardClients.set(endpoint,createBoards((action,data)=>{
+          if(endpoint!==GAS_WEB_APP_URL) throw Error('班級已切換，請重新整理');
+          return sendClassRequest(action,data);
+        }));
+      }
+      return boardClients.get(GAS_WEB_APP_URL);
+    }
+    async function readClassWeeks(dates){
+      if(!isDemoMode()) return (await currentBoards()).weeks(dates);
+      return Promise.all([
+        sendClassRequest('getThisWeekReminders',{tomorrowStr:dates.tomorrowStr,saturdayStr:dates.thisSaturdayStr}),
+        sendClassRequest('getNextWeekReminders',{startDateStr:dates.nextSundayStr,endDateStr:dates.nextSaturdayStr})
+      ]);
+    }
+    async function callGAS(action,payload={}) {
+      if(!isDemoMode() && ['getTodayTasks','getRecentAssignments','getUnsettledMissingItems'].includes(action))
+        return (await currentBoards()).query(action,payload);
+      return sendClassRequest(action,payload);
+    }
+    async function sendClassRequest(action, payload = {}) {
       if (!GAS_WEB_APP_URL) {
         openSystemSettingsModal();
         throw new Error("尚未設定 GAS 部署網址，請先儲存網址。");
@@ -3624,16 +3648,7 @@ async function openReminders() {
   showLoading("載入提醒事項中...");
   
   try {
-    const [thisWeekItems, nextWeekItems] = await Promise.all([
-      callGAS('getThisWeekReminders', { 
-        tomorrowStr: dates.tomorrowStr, 
-        saturdayStr: dates.thisSaturdayStr 
-      }),
-      callGAS('getNextWeekReminders', { 
-        startDateStr: dates.nextSundayStr, 
-        endDateStr: dates.nextSaturdayStr 
-      })
-    ]);
+    const [thisWeekItems, nextWeekItems] = await readClassWeeks(dates);
     
     renderReminders(thisWeekItems, nextWeekItems, dates.tomorrowStr);
   } catch (err) { 
@@ -4047,16 +4062,7 @@ async function setupParentView() {
   }
 
   try {
-    const [thisWeekItems, nextWeekItems] = await Promise.all([
-      callGAS('getThisWeekReminders', { 
-        tomorrowStr: dates.tomorrowStr, 
-        saturdayStr: dates.thisSaturdayStr 
-      }),
-      callGAS('getNextWeekReminders', { 
-        startDateStr: dates.nextSundayStr, 
-        endDateStr: dates.nextSaturdayStr 
-      })
-    ]);
+    const [thisWeekItems, nextWeekItems] = await readClassWeeks(dates);
 
     // 1. 渲染「本周提醒事項」
     const thisWeekListContainer = document.getElementById('parentReminderList');

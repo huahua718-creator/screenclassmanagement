@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.17.2';
+const CLASS_RELEASE_ = '2026.12.17.3';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -218,53 +218,7 @@ function doGet(e) {
                          .setMimeType(ContentService.MimeType.JSON);
   }
 
-  // 2. 讀取 Students 分頁 A1 的班級名稱
-  let className = '智慧教室';
-  try {
-    if (typeof getClassTitle === 'function') {
-      className = getClassTitle() || '智慧教室';
-    }
-  } catch (err) {
-    console.error("讀取班級名稱失敗：", err);
-  }
-
-  // 3. 讀取頁面 (page) 與角色 (role) 網址參數
-  const page = (e && e.parameter && e.parameter.page) ? e.parameter.page.toLowerCase() : '';
-  const role = (e && e.parameter && e.parameter.role) ? e.parameter.role : 'screen';
-
-  // 4. 【座位表頁面】若網址帶有 ?page=seating，開啟 Seating.html 樣板
-  if (page === 'seating') {
-    const template = HtmlService.createTemplateFromFile('Seating');
-    
-    // 將後端接收到的 origin 與 role 注入樣板
-    template.origin = (e && e.parameter && e.parameter.origin) ? e.parameter.origin : '';
-    template.role = role;
-    template.className = className;
-    template.geminiApiKey = ''; // 敏感金鑰絕不傳入前端樣板，統一由 GAS 後端安全調用
-    template.mode = (e && e.parameter && e.parameter.mode) ? e.parameter.mode : '';
-
-    return template.evaluate()
-      .setTitle(`${className} - 班級座位表`)
-      .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-  }
-
-  // 5. 【大屏主頁面】預設載入 Index.html 樣板
-  const template = HtmlService.createTemplateFromFile('Index');
-  
-  // 將角色與班級名稱傳入 HTML 樣板 (前端可透過 <?= className ?> 使用)
-  template.role = role;
-  template.className = className;
-
-  // 根據班級名稱與角色動態組裝網頁標題
-  let pageTitle = `${className}的大屏看板`;
-  if (role === 'teacher') pageTitle = `${className}教師控制台`;
-  if (role === 'parent') pageTitle = `${className}線上聯絡簿`;
-
-  return template.evaluate()
-    .setTitle(pageTitle)
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL); // 🟢 已修正 F 大寫
+  return HtmlService.createHtmlOutput('<a target="_top" href="https://screenclass.vercel.app/">開啟大屏班務系統</a>');
 }
 // 💡 通用日期標準化工具 (解決斜線/橫線/時區偏差等問題)
 function normalizeDateStr(val) {
@@ -295,7 +249,7 @@ function doPost(e) {
     if (data.action === 'classVersion') {
       const book=getClassSpreadsheet();
       const ready=book.getId()!==CLASS_TEMPLATE_ID_ && !!book.getSheetByName('Students');
-      return ContentService.createTextOutput(JSON.stringify({version:CLASS_RELEASE_,ready})).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({version:CLASS_RELEASE_,ready,boardProtocol:1})).setMimeType(ContentService.MimeType.JSON);
     }
     if (data.action === 'ping') {
       return ContentService.createTextOutput(JSON.stringify({ status: 'pong' }))
@@ -305,37 +259,19 @@ function doPost(e) {
     let result = {};
 
     if (action === 'getClassTitle' || action === 'getTeacherPin') {
-      // 取得 "Students" 分頁的 A1 (班級名稱) 與 C1 (教師管理 PIN 碼)
-      var ss = getClassSpreadsheet();
-      var sheet = ss.getSheetByName("Students");
-      var title = "智慧教室";
-      var pin = "8888";
-      
-      if (sheet) {
-        title = sheet.getRange("A1").getValue() || "智慧教室";
-        var valC1 = sheet.getRange("C1").getValue();
-        if (valC1 && String(valC1).trim() !== "") {
-          pin = String(valC1).trim();
-        }
-      }
-      
-      return ContentService.createTextOutput(JSON.stringify({
-        success: true,
-        className: String(title).trim(),
-        teacherPin: String(pin).trim()
-      })).setMimeType(ContentService.MimeType.JSON);
-      
+      const sheet=getClassSpreadsheet().getSheetByName('Students');
+      const className=String(sheet?.getRange('A1').getValue()||'智慧教室').trim();
+      const pin=sheet?.getRange('C1').getValue();
+      result={success:true,className,teacherPin:String(pin||'').trim()||'8888'};
     } else if (action === 'processAudioInput' || action === 'processMissingAudio') {
       classPlanner_(data);
       result = processVoice_(data);
-    } else if (action === 'getTomorrowReminders' || action === 'getThisWeekReminders') {
-      result = getThisWeekReminders(data);
-    } else if (action === 'getUnsettledMissingItems') {
-      result = getUnsettledMissingItems();
+    } else if (action==='readBoard' && data.protocol===1) {
+      result=boardRead_(data);
+    } else if (['getTomorrowReminders','getThisWeekReminders','getNextWeekReminders','getTodayTasks','getTodayReminders','getRecentAssignments','getUnsettledMissingItems'].includes(action)) {
+      result=legacyBoard_(data);
     } else if (action === 'markSingleStudentCompleted') {
       result = markSingleStudentCompleted(data.studentNo, data.itemTitle);
-    } else if (action === 'getRecentAssignments') {
-      result = getRecentAssignments();
     } else if (action === 'validateStudentLogin') {
       result = validateStudentLogin(data);
     } else if (action === 'getStudentMissingItems') {
@@ -345,14 +281,10 @@ function doPost(e) {
       result=recognizeSchedule_(data.image,data.classCode);
     } else if (action === 'getClassPlanner' || action === 'changeClassPlanner') {
       result = classPlanner_(data);
-    } else if (action === 'getTodayTasks' || action === 'getTodayReminders') {
-      result = getTodayTasks(data);
     } else if (action === 'submitMissingText') {
       result = saveNewMissingRecords(data.targetItem, data.studentNos, data.todayStr, "打字輸入");
     } else if (action === 'processHandwritingImage') {
       result = processHandwritingImage(data.base64Image, data.todayStr, data.fallbackAccessCode, data.classCode);
-    } else if (action === 'getNextWeekReminders') {
-      result = getNextWeekReminders(data);
     } else if (action === 'photoPolicy') {
       result={privatePhotos:true};
     } else if (action === 'uploadStudentPhoto') {
@@ -361,7 +293,7 @@ function doPost(e) {
     } else if (['getStudentPhotos','unlockStudentPhotos','lockStudentPhotos'].includes(action)) {
       result = photoSession_(data);
     } else if (action === 'searchLatestGeminiModel') {
-      result = { success: true, model: searchLatestGeminiVisionModel(data.apiKey) };
+      result = { success: true, model: getLatestFlashModelName() };
     } else if (action === 'getStudentData') {
       result = getStudentData();
     } else if (action === 'loadSeatingState') {
@@ -721,121 +653,56 @@ function processVoice_(data) {
   return {success:true,added:saveRegularRecords(items),recognitionSource:source};
 }
 // 4. 查詢本周剩餘提醒事項 (明日 ~ 本周六)
-function getThisWeekReminders(payload) {
-  var tomorrowStr = "";
-  var saturdayStr = "";
+// Versioned, bounded board reads. Only return columns used by the board.
+function reminderRows_(from,to,fallback='提醒') {
+  if(!from||!to||from>to) return [];
+  const sheet=getClassSpreadsheet().getSheetByName('All_Records');
+  if(!sheet||sheet.getLastRow()<2) return [];
+  return sheet.getRange(2,3,sheet.getLastRow()-1,4).getValues()
+    .map(([type,range,date,source])=>({type:type||fallback,range:range||'',date:normalizeDateStr(date),source:source||''}))
+    .filter(row=>row.date>=from&&row.date<=to);
+}
+function boardRead_(data) {
+  if(data.view==='missing') return {protocol:1,rows:missingRows_()};
+  if(data.view!=='reminders') throw Error('不支援此看板');
+  const from=mediaDate_(data.from), to=mediaDate_(data.to);
+  if(to>planDate_(from,30)) throw Error('查詢區間最多 31 天');
+  return {protocol:1,rows:reminderRows_(from,to,data.today===true?'任務':'提醒')};
+}
+function missingRows_(){
+  const sheet=getClassSpreadsheet().getSheetByName('Missing_Items');
+  if(!sheet||sheet.getLastRow()<2) return [];
+  return sheet.getRange(2,3,sheet.getLastRow()-1,3).getValues()
+    .filter(r=>r[2]==='未繳').map(([seat,item])=>[String(seat).padStart(2,'0'),String(item)]);
+}
 
-  if (typeof payload === 'object' && payload !== null) {
-    tomorrowStr = payload.tomorrowStr || payload.targetDateStr || payload.todayStr || "";
-    saturdayStr = payload.saturdayStr || "";
-  }
-
-  tomorrowStr = normalizeDateStr(tomorrowStr);
-  saturdayStr = normalizeDateStr(saturdayStr);
-
-  // 若前端未傳入區間，自動以「週日為一週第一天」計算明日與本週六
-  if (!tomorrowStr || !saturdayStr) {
-    var baseDate = new Date();
-    var dayOfWeek = baseDate.getDay(); // 0(週日) ~ 6(週六)
-    
-    var tomorrow = new Date(baseDate.getTime() + 24 * 60 * 60 * 1000);
-    tomorrowStr = normalizeDateStr(tomorrow);
-    
-    var saturday = new Date(baseDate.getTime() + (6 - dayOfWeek) * 24 * 60 * 60 * 1000);
-    saturdayStr = normalizeDateStr(saturday);
-  }
-
-  const sheet = getClassSpreadsheet().getSheetByName("All_Records");
-  if (!sheet) return [];
-  
-  const data = sheet.getDataRange().getValues();
-  const reminders = [];
-  const weekDayNames = ["日", "一", "二", "三", "四", "五", "六"];
-
-  for (let i = 1; i < data.length; i++) {
-    let rowDate = normalizeDateStr(data[i][4]); // 第 5 欄：執行日期
-    if (!rowDate) continue;
-
-    // 篩選執行日期在 [tomorrowStr, saturdayStr] 區間內的項目
-    if (rowDate >= tomorrowStr && rowDate <= saturdayStr) {
-      const d = new Date(rowDate.replace(/-/g, '/'));
-      const dayName = !isNaN(d.getDay()) ? weekDayNames[d.getDay()] : "";
-      const monthDay = !isNaN(d.getTime()) ? `${d.getMonth() + 1}/${d.getDate()}` : rowDate;
-
-      reminders.push({ 
-        type: data[i][2] || "提醒",           // 第 3 欄：類別
-        range: data[i][3] || "",            // 第 4 欄：內容範圍
-        date: rowDate, 
-        dateLabel: `${monthDay} (${dayName})`,// 前端顯示用的日期標籤 (例: 9/24 (四))
-        source: data[i][5] || ""            // 第 6 欄：來源
-      });
+// Compatibility for already-open pages.
+function legacyBoard_(data) {
+  const today=normalizeDateStr(data.todayStr||data.today||new Date());
+  const weekday=(planDay_(today)+1)%7;
+  switch(data.action){
+    case 'getUnsettledMissingItems': {
+      const grouped=Object.create(null);
+      for(const [no,item] of missingRows_()){
+        if(!grouped[item]) grouped[item]=[];
+        if(!grouped[item].includes(no)) grouped[item].push(no);
+      }
+      return grouped;
+    }
+    case 'getRecentAssignments':
+      return [...new Set(reminderRows_(planDate_(today,-3),planDate_(today,3)).map(r=>'['+r.type+'] '+r.range))];
+    case 'getTodayTasks': case 'getTodayReminders': {
+      const d=normalizeDateStr(data.targetDateStr||today);
+      return reminderRows_(d,d,'任務');
     }
   }
-
-  // 依執行日期從小到大排序
-  reminders.sort((a, b) => a.date.localeCompare(b.date));
-  return reminders;
+  const next=data.action==='getNextWeekReminders';
+  const from=normalizeDateStr(next?data.startDateStr:data.tomorrowStr||data.targetDateStr)||planDate_(today,next?7-weekday:1);
+  const to=normalizeDateStr(next?data.endDateStr:data.saturdayStr)||planDate_(today,(next?13:6)-weekday);
+  return reminderRows_(from,to).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({
+    ...r,dateLabel:Number(r.date.slice(5,7))+'/'+Number(r.date.slice(8))+' ('+'一二三四五六日'[planDay_(r.date)]+')'
+  }));
 }
-
-// 建立相容別名，確保舊版呼叫不中斷
-function getTomorrowReminders(payload) {
-  return getThisWeekReminders(payload);
-}
-
-// 📌 修改：取得「執行日期」在 3 天內的作業與提醒項目
-function getRecentAssignments(payload) {
-  const sheet = getClassSpreadsheet().getSheetByName("All_Records");
-  if (!sheet) return [];
-  const data = sheet.getDataRange().getValues();
-  const results = [];
-
-  var todayDateStr = "";
-  if (typeof payload === 'object' && payload !== null) {
-    todayDateStr = payload.todayStr || payload.today || "";
-  } else {
-    todayDateStr = String(payload || "");
-  }
-  todayDateStr = normalizeDateStr(todayDateStr);
-
-  let baseDate = todayDateStr ? new Date(todayDateStr.replace(/-/g, '/')) : new Date();
-  if (isNaN(baseDate.getTime())) baseDate = new Date();
-
-  // 計算執行日期的前後 3 天範圍 (今天 -3 天 ~ 今天 +3 天)
-  var minDateStr = normalizeDateStr(new Date(baseDate.getTime() - 3 * 24 * 60 * 60 * 1000));
-  var maxDateStr = normalizeDateStr(new Date(baseDate.getTime() + 3 * 24 * 60 * 60 * 1000));
-
-  for (let i = 1; i < data.length; i++) {
-    let rowDate = normalizeDateStr(data[i][4]); // 💡 改為抓取 index 4 (執行日期)
-    if (!rowDate) continue;
-
-    // 比對執行日期是否在基準日期的 3 天之內
-    if (rowDate >= minDateStr && rowDate <= maxDateStr) {
-      const itemTitle = `[${data[i][2]}] ${data[i][3]}`;
-      if (!results.includes(itemTitle)) results.push(itemTitle);
-    }
-  }
-  return results;
-}
-
-// 6. 取得未完成缺交項目 (看板用)
-function getUnsettledMissingItems() {
-  const sheet = getClassSpreadsheet().getSheetByName("Missing_Items");
-  if (!sheet) return {};
-  const data = sheet.getDataRange().getValues();
-  const grouped = {};
-
-  for (let i = 1; i < data.length; i++) {
-    if (data[i][4] === "未繳") {
-      const item = data[i][3];
-      const studentNo = String(data[i][2]).padStart(2, '0');
-      if (!grouped[item]) grouped[item] = [];
-      if (!grouped[item].includes(studentNo)) grouped[item].push(studentNo);
-    }
-  }
-  return grouped;
-}
-
-// 7. 教師缺交語音登記 (修正版)
 // 8. 看板點擊座號快速銷案
 function markSingleStudentCompleted(studentNo, item) {
   const sheet = getClassSpreadsheet().getSheetByName("Missing_Items");
@@ -957,107 +824,6 @@ function saveNewMissingRecords(targetItem, studentNos, todayDate, source) {
     return { success: false, error: "寫入『Missing_Items』失敗：" + err.toString() };
   }
 }
-// 5. 查詢下周全週提醒事項 (下周日 ~ 下周六，以週日為每週起始日)
-function getNextWeekReminders(payload) {
-  var startDateStr = "";
-  var endDateStr = "";
-
-  if (typeof payload === 'object' && payload !== null) {
-    startDateStr = payload.startDateStr || "";
-    endDateStr = payload.endDateStr || "";
-  }
-
-  startDateStr = normalizeDateStr(startDateStr);
-  endDateStr = normalizeDateStr(endDateStr);
-
-  // 若前端未傳入區間，自動計算下週日與下週六
-  if (!startDateStr || !endDateStr) {
-    var todayDateStr = (typeof payload === 'object' && payload !== null) ? (payload.todayStr || payload.today || "") : String(payload || "");
-    todayDateStr = normalizeDateStr(todayDateStr);
-
-    let baseDate = todayDateStr ? new Date(todayDateStr.replace(/-/g, '/')) : new Date();
-    if (isNaN(baseDate.getTime())) baseDate = new Date();
-
-    const dayOfWeek = baseDate.getDay(); // 0(週日) ~ 6(週六)
-    
-    // 下週日 = 當前日期 + (7 - 當前星期) 天
-    const nextSun = new Date(baseDate.getTime() + (7 - dayOfWeek) * 24 * 60 * 60 * 1000);
-    // 下週六 = 當前日期 + (13 - 當前星期) 天
-    const nextSat = new Date(baseDate.getTime() + (13 - dayOfWeek) * 24 * 60 * 60 * 1000);
-    
-    startDateStr = normalizeDateStr(nextSun);
-    endDateStr = normalizeDateStr(nextSat);
-  }
-
-  const sheet = getClassSpreadsheet().getSheetByName("All_Records");
-  if (!sheet) return [];
-  
-  const data = sheet.getDataRange().getValues();
-  if (!data || data.length <= 1) return [];
-
-  const reminders = [];
-  const weekDayNames = ["日", "一", "二", "三", "四", "五", "六"];
-  
-  for (let i = 1; i < data.length; i++) {
-    let rowDate = normalizeDateStr(data[i][4]); // 第 5 欄：執行日期
-    if (!rowDate) continue;
-    
-    // 篩選執行日期在下週日 ~ 下週六區間內的項目
-    if (rowDate >= startDateStr && rowDate <= endDateStr) {
-      const d = new Date(rowDate.replace(/-/g, '/'));
-      const dayName = !isNaN(d.getDay()) ? weekDayNames[d.getDay()] : "";
-      const monthDay = !isNaN(d.getTime()) ? `${d.getMonth() + 1}/${d.getDate()}` : rowDate;
-      
-      reminders.push({
-        type: data[i][2] || "提醒",
-        range: data[i][3] || "",
-        date: rowDate,
-        dateLabel: `${monthDay} (${dayName})`,
-        source: data[i][5] || ""
-      });
-    }
-  }
-  
-  reminders.sort((a, b) => a.date.localeCompare(b.date));
-  return reminders;
-}
-// 📌 新增：查詢今日提醒事項
-// 📌 取得「今日任務」項目（將原本的 getTodayReminders 改名，邏輯保持不變）
-function getTodayTasks(payload) {
-  var targetDateStr = "";
-  if (typeof payload === 'object' && payload !== null) {
-    targetDateStr = payload.todayStr || payload.targetDateStr || "";
-  } else {
-    targetDateStr = String(payload || "");
-  }
-  targetDateStr = normalizeDateStr(targetDateStr);
-
-  const sheet = getClassSpreadsheet().getSheetByName("All_Records");
-  if (!sheet) return [];
-  const data = sheet.getDataRange().getValues();
-  const tasks = [];
-
-  for (let i = 1; i < data.length; i++) {
-    let rowDate = normalizeDateStr(data[i][4]); // 第 5 欄：執行日期
-    if (rowDate === targetDateStr && rowDate !== "") {
-      tasks.push({ 
-        type: data[i][2] || "任務",  // 若無分類，預設標示為任務
-        range: data[i][3] || "", 
-        date: rowDate, 
-        source: data[i][5] || "" 
-      });
-    }
-  }
-  return tasks;
-}
-
-// 💡 建立相容別名：避免舊版前端呼叫時找不到函式
-function getTodayReminders(payload) {
-  return getTodayTasks(payload);
-}
-/**
- * 密碼標準化處理（自動補齊前端被試算表吃掉的 0）
- */
 function normalizePassword(rawPwd) {
   if (rawPwd === null || rawPwd === undefined) return "";
   var str = String(rawPwd).trim();
@@ -1066,182 +832,6 @@ function normalizePassword(rawPwd) {
   // 自動補足至 4 碼 (例: "123" -> "0123", "5" -> "0005")
   return str.padStart(4, '0');
 }
-/**
- * 1. 從「Student」試算表分頁讀取學生名單 (欄位 A: 座號, 欄位 B: 姓名)
- */
-function getStudentListFromSheet() {
-  const ss = getClassSpreadsheet();
-  let sheet = ss.getSheetByName('Student') || ss.getSheetByName('學生名單');
-  
-  // 若沒有 Student 分頁則自動新建並注入預設資料
-  if (!sheet) {
-    sheet = ss.insertSheet('Student');
-    sheet.appendRow(['座號', '姓名']);
-    const defaultData = [
-      [1, '李燐'], [2, '林瑜'], [3, '林廷'], [4, '林翰'],
-      [5, '郇宸'], [6, '莊勳'], [7, '郭評'], [8, '陳澤'],
-      [9, '陳澄'], [10, '陳安'], [11, '黃翔'], [12, '楊棟']
-    ];
-    sheet.getRange(2, 1, defaultData.length, 2).setValues(defaultData);
-  }
-  
-  const values = sheet.getDataRange().getValues();
-  const students = [];
-  // 跳過首列標題
-  for (let i = 1; i < values.length; i++) {
-    const id = parseInt(values[i][0]);
-    const name = String(values[i][1] || '').trim();
-    if (!isNaN(id) && name) {
-      students.push({ id: id, name: name });
-    }
-  }
-  students.sort((a, b) => a.id - b.id);
-  return students;
-}
-/**
- * 2. 讀取儲存在 GAS 專案中的座位與分組設定 (結合 Student 分頁最新名單)
- */
-function getSeatingConfig() {
-  const props = PropertiesService.getScriptProperties();
-  const raw = props.getProperty('CLASS_SEATING_CONFIG');
-  
-  const sheetStudents = getStudentListFromSheet();
-  
-  let config = null;
-  if (raw) {
-    try {
-      config = JSON.parse(raw);
-    } catch (e) {
-      console.error('解析儲存設定失敗', e);
-    }
-  }
-  
-  if (!config) {
-    config = {
-      activeMode: 'seats',
-      cols: 7, 
-      rows: 7, // 預設 7x7 矩陣
-      emptySeats: [],
-      studentSeats: {},
-      drawnStudentIds: [],
-      podiumPosition: 'top',
-      currentGroupSlot: 0,
-      groupSlots: Array.from({ length: 10 }, (_, i) => ({
-        lessonName: i === 0 ? '課堂分組 A' : `課堂 ${i + 1}`,
-        groupCount: 6,
-        groups: []
-      }))
-    };
-  }
-  
-  // 強制同步來自 Student 試算表最新學生名單
-  config.customStudents = sheetStudents;
-  return config;
-}
-
-/**
- * 3. 儲存座位與分組設定 JSON 至 ScriptProperties
- */
-function saveSeatingConfig(configObj) {
-  try {
-    const props = PropertiesService.getScriptProperties();
-    props.setProperty('CLASS_SEATING_CONFIG', JSON.stringify(configObj));
-    return { success: true, message: '雲端座位與分組設定已成功儲存！' };
-  } catch (e) {
-    return { success: false, message: '儲存失敗：' + e.toString() };
-  }
-}
-
-/**
- * 4. 將當前排好的座位表匯出寫入 Google 試算表（建立「座位表」分頁供列印）
- */
-function exportSeatingToSheet(seatingData) {
-  const { cols, rows, emptySeats, studentSeats, podiumPosition } = seatingData;
-  const ss = getClassSpreadsheet();
-  
-  let sheet = ss.getSheetByName('座位表');
-  if (sheet) {
-    sheet.clear();
-  } else {
-    sheet = ss.insertSheet('座位表');
-  }
-  
-  sheet.setGridLines(true);
-  
-  // 設置大標題
-  sheet.getRange(1, 1).setValue('【 班級座位表 】').setFontSize(16).setFontWeight('bold');
-  
-  let startRow = 3;
-  if (podiumPosition === 'top') {
-    sheet.getRange(startRow, 1, 1, cols).merge()
-      .setValue('👨‍🏫 講 台 / 黑 板 ( 前 方 )')
-      .setFontWeight('bold')
-      .setBackground('#1e293b')
-      .setFontColor('#ffffff')
-      .setHorizontalAlignment('center')
-      .setVerticalAlignment('middle');
-    startRow += 2;
-  }
-  
-  // 繪製座位陣列
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const idx = r * cols + c;
-      const targetCell = sheet.getRange(startRow + r, c + 1);
-      
-      if (emptySeats.includes(idx)) {
-        targetCell.setValue('【走道】')
-          .setBackground('#f1f5f9')
-          .setFontColor('#94a3b8')
-          .setHorizontalAlignment('center')
-          .setVerticalAlignment('middle');
-      } else {
-        const student = studentSeats[idx];
-        if (student) {
-          targetCell.setValue(`${student.id}. ${student.name}`)
-            .setFontSize(12)
-            .setFontWeight('bold')
-            .setBackground('#ffffff')
-            .setFontColor('#0f172a')
-            .setBorder(true, true, true, true, null, null, '#64748b', SpreadsheetApp.BorderStyle.SOLID)
-            .setHorizontalAlignment('center')
-            .setVerticalAlignment('middle');
-        } else {
-          targetCell.setValue('(空位)')
-            .setFontSize(10)
-            .setBackground('#fafafa')
-            .setFontColor('#cbd5e1')
-            .setBorder(true, true, true, true, null, null, '#cbd5e1', SpreadsheetApp.BorderStyle.DASHED)
-            .setHorizontalAlignment('center')
-            .setVerticalAlignment('middle');
-        }
-      }
-    }
-    sheet.setRowHeight(startRow + r, 45);
-  }
-  
-  if (podiumPosition === 'bottom') {
-    const bottomPodiumRow = startRow + rows + 1;
-    sheet.getRange(bottomPodiumRow, 1, 1, cols).merge()
-      .setValue('👨‍🏫 講 台 / 黑 板 ( 後 方 )')
-      .setFontWeight('bold')
-      .setBackground('#1e293b')
-      .setFontColor('#ffffff')
-      .setHorizontalAlignment('center')
-      .setVerticalAlignment('middle');
-  }
-  
-  // 調整欄寬
-  for (let c = 1; c <= cols; c++) {
-    sheet.setColumnWidth(c, 110);
-  }
-  
-  ss.setActiveSheet(sheet);
-  return { success: true, sheetName: '座位表' };
-}
-/**
- * 讀取 Students 分頁 A1 儲存格的班級名稱
- */
 function getClassTitle() {
   try {
     const ss = getClassSpreadsheet();
@@ -1391,39 +981,6 @@ function exportSeatingToSheet(exportData) {
 // ==========================================
 // 📸 學生照片座位表與 Gemini 視覺辨識專用模組
 // ==========================================
-
-/**
- * 上網動態搜尋 Google Gemini 最新 Vision / Flash 模型
- */
-function searchLatestGeminiVisionModel(apiKey) {
-  const key = apiKey || getGeminiApiKey();
-  const defaultModel = "gemini-2.5-flash";
-  if (!key || key === "請填入您的 Gemini API Key") return defaultModel;
-  
-  const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${key}`;
-  try {
-    const response = UrlFetchApp.fetch(listUrl, { "muteHttpExceptions": true });
-    const result = JSON.parse(response.getContentText());
-    if (result.models && Array.isArray(result.models)) {
-      const candidates = result.models
-        .filter(m => {
-          const name = (m.name || '').toLowerCase();
-          const hasGen = m.supportedGenerationMethods && m.supportedGenerationMethods.includes("generateContent");
-          return hasGen && name.includes("flash") && !name.includes("omni") && !name.includes("exp");
-        })
-        .map(m => m.name.replace("models/", ""));
-      
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }));
-        Logger.log("🔍 上網查詢到最新 Gemini 視覺模型：" + candidates[0]);
-        return candidates[0];
-      }
-    }
-  } catch (err) {
-    Logger.log("⚠️ 搜尋最新 Gemini 模型失敗，使用預設值: " + err.toString());
-  }
-  return defaultModel;
-}
 
 // Only this deployment's server-side registry can select Drive files.
 // Never accept a file ID, folder ID or URL from a viewer.
@@ -1665,52 +1222,57 @@ function planDay_(date) {
   return (new Date(date + 'T00:00:00Z').getUTCDay()+6)%7;
 }
 
-function planWeek_(base, events, monday) {
-  const grid = base.slice();
-  for (const [time, week, kind, a, b] of events) {
-    if (kind !== '調課' || week !== monday) continue;
-    const i = Number(a), j = Number(b);
-    if ([i,j].every(n=>Number.isInteger(n) && n>=0 && n<40)) {
-      [grid[i],grid[j]] = [grid[j],grid[i]];
-    }
+// 送到固定的計算服務前，只保留日期、匿名輪值索引、課表格位。
+function plannerPayload_(today,monday,people,count,start,ranges,events) {
+  const positions=new Map(people.map((name,i)=>[name,i]));
+  const day=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const swaps=[], changes=[];
+  for(const [,date,kind,a,b] of events) {
+    if(kind==='調課' && date===monday && [a,b].every(x=>Number.isInteger(Number(x))&&Number(x)>=0&&Number(x)<40))
+      swaps.push([Number(a),Number(b)]);
+    if(['順延','代班'].includes(kind) && day(date) && date>=start && positions.has(a) && positions.has(b))
+      changes.push([date,kind==='順延',positions.get(a),positions.get(b)]);
   }
-  return grid;
+  const valid=people.length===positions.size && people.length<=100 && day(start) &&
+    ranges.every(r=>r.every(d=>d===''||day(d)));
+  return {protocol:1,today,swaps,rotation:valid?{size:people.length,count,start,ranges,changes}:null};
 }
 
-// 依序從隊首取人。順延者移至明日隊首，遞補者輪到隊尾，指定代班不動原隊列。
-function planDuties_(people, count, start, today, events, off=planCalendar_([])) {
-  const days = [];
-  if (!people.length) return days;
-  if (new Set(people).size !== people.length || people.length>100 ||
-      !Number.isInteger(count) || count<1 || count>people.length ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(start) || planDate_(start,0)!==start ||
-      start < planDate_(today,-3650)) throw Error('請檢查輪值順序、起始日與每日人數');
-  const changes = new Map();
-  for (const [,date,kind,who,to] of events) {
-    if (!['順延','代班'].includes(kind)) continue;
-    if (!changes.has(date)) changes.set(date,[]);
-    changes.get(date).push({kind,who,to});
+function projectPlanner_(payload) {
+  const body=JSON.stringify(payload);
+  const cache=CacheService.getScriptCache();
+  const key='plan1:'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,body));
+  let text=cache.get(key);
+  if(!text){
+    const r=UrlFetchApp.fetch('https://screenclass.vercel.app/api/class-plan',{
+      method:'post',contentType:'application/json',payload:body,followRedirects:false,muteHttpExceptions:true
+    });
+    if(r.getResponseCode()!==200) throw Error('排程服務暫時無法使用，請稍後重試');
+    text=r.getContentText();
+    if(text.length<50000 && JSON.parse(text).protocol===1) cache.put(key,text,60);
   }
-  let queue = people.slice();
-  for (let date=start;date<=planDate_(today,13);date=planDate_(date,1)) {
-    if (planDay_(date)>=5 || off.has(date)) continue;
-    const assigned = queue.splice(0,count);
-    const original = assigned.slice(), absent = [], deferred = [];
-    for (const {kind,who,to} of changes.get(date)||[]) {
-      const index = assigned.indexOf(who);
-      if (index<0 || !people.includes(to) || assigned.includes(to) || absent.includes(to)) continue;
-      absent.push(who);
-      assigned[index]=to;
-      if (kind==='順延') {
-        deferred.push(who);
-        queue = queue.filter(x=>x!==to);
-      }
+  return JSON.parse(text);
+}
+function plannerView_(plan,base,people,today,monday,eventCount){
+  const {order,skipped,warning}=plan;
+  if(plan.protocol!==1 || !Array.isArray(order) || order.length!==40 || new Set(order).size!==40 ||
+    !order.every(i=>Number.isInteger(i)&&i>=0&&i<40) || !Array.isArray(plan.days) || plan.days.length>14 ||
+    !Array.isArray(skipped) || skipped.length>14) throw Error('排程資料不完整');
+  const grid=order.map(i=>base[i]);
+  const days=plan.days.map(day=>{
+    const out={date:mediaDate_(day.date)};
+    for(const k of ['assigned','original','absent','available']) {
+      out[k]=day[k].map(i=>{
+        if(!Number.isInteger(i)||i<0||i>=people.length) throw Error('輪值資料不完整');
+        return people[i];
+      });
     }
-    queue = [...new Set([...deferred,...queue,...original,...assigned])];
-    if (date>=today) days.push({date,assigned,original,absent,
-      available:queue.filter(x=>!assigned.includes(x)&&!absent.includes(x))});
-  }
-  return days;
+    return out;
+  });
+  const revision=Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([today,base,grid,people,eventCount,days,skipped,warning])));
+  return {success:true,revision,today,monday,base,grid,days,skipped:skipped.map(mediaDate_),
+    warning:warning?'請檢查免輪值日期、輪值起始日、人數和重複姓名':'',hasRoster:people.length>0};
 }
 
 function classPlanner_(input, boundBook) {
@@ -1765,6 +1327,7 @@ function classPlanner_(input, boundBook) {
       cache.put('planOcr',String(count+1),60);
       return {success:true};
     }
+    if(boundBook) return {success:true};
     const ranges=dates.getLastRow()>1?dates.getRange(2,1,dates.getLastRow()-1,2).getValues().map(r=>r.map(v=>
       v instanceof Date ? Utilities.formatDate(v,ss.getSpreadsheetTimeZone(),'yyyy-MM-dd') : String(v).trim())):[];
     if(!log.getRange('H1').getValue()) log.getRange('H1').setValue('操作角色');
@@ -1781,30 +1344,17 @@ function classPlanner_(input, boundBook) {
     const count = Number(config[0][2]);
     const events = log.getLastRow()>1 ? log.getRange(2,1,log.getLastRow()-1,7).getDisplayValues() : [];
     function view() {
-      const grid = planWeek_(base,events,monday);
-      let days=[], warning='';
-      const skipped=[];
-      try {
-        const off=planCalendar_(ranges);
-        for(let i=0;i<14;i++) {
-          const date=planDate_(today,i);
-          if(planDay_(date)<5 && off.has(date)) skipped.push(date);
-        }
-        days=planDuties_(people,count,start,today,events,off);
-      }
-      catch(e) { warning='請檢查免輪值日期、輪值起始日、人數和重複姓名'; }
-      const revision=Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
-        JSON.stringify([today,base,grid,people,start,count,events.length,days,skipped])));
-      return {success:true,revision,today,monday,base,grid,days,skipped,warning,hasRoster:people.length>0};
+      const payload=plannerPayload_(today,monday,people,count,start,ranges,events);
+      return plannerView_(projectPlanner_(payload),base,people,today,monday,events.length);
     }
     const state=view();
     if (input.action==='getClassPlanner') return state;
     if (input.revision!==state.revision) throw Error('資料已更新，請重新整理再操作');
     const stamp = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
-    let row;
+    let row,applyBase;
     if (input.kind==='匯入課表') {
       const values=planGrid_(input.grid);
-      timetable.getRange('B2:F9').setNumberFormat('@').setValues(Array.from({length:8},(_,i)=>values.slice(i*5,i*5+5)));
+      applyBase=()=>timetable.getRange('B2:F9').setNumberFormat('@').setValues(Array.from({length:8},(_,i)=>values.slice(i*5,i*5+5)));
       base.splice(0,40,...values);
       row=[stamp,today,input.kind,'','','',''];
     } else if(input.kind==='修正課表') {
@@ -1813,7 +1363,7 @@ function classPlanner_(input, boundBook) {
       const name=planSubject_(input.subject);
       if(name===base[i]) throw Error('科目沒有變更');
       row=[stamp,today,input.kind,String(i),'',base[i],name];
-      timetable.getRange(2+Math.floor(i/5),2+i%5).setNumberFormat('@').setValue(name);
+      applyBase=()=>timetable.getRange(2+Math.floor(i/5),2+i%5).setNumberFormat('@').setValue(name);
       base[i]=name;
     } else if (input.kind==='調課') {
       const {from,to}=input;
@@ -1827,32 +1377,14 @@ function classPlanner_(input, boundBook) {
       row=[stamp,day.date,input.kind,input.who,target,'',''];
     }
     row.push(role);
+    // Do not mutate the spreadsheet if the projection service is unavailable.
+    events.push(row);
+    const next=view();
+    if(applyBase) applyBase();
     log.getRange(log.getLastRow()+1,1,1,8).setNumberFormat('@').setValues([row.map(x=>x.startsWith('=')?"'"+x:x)]);
     SpreadsheetApp.flush();
-    events.push(row);
-    return view();
+    return next;
   } finally { lock.releaseLock(); }
-}
-
-// 人事行政總處辦公日曆，週末另行排除。來源 https://data.gov.tw/dataset/14718
-const PLAN_HOLIDAYS_ = {
-  2025:'0101 0127 0128 0129 0130 0131 0228 0403 0404 0530 0929 1006 1010 1024 1225',
-  2026:'0101 0216 0217 0218 0219 0220 0227 0403 0406 0501 0619 0925 0928 1009 1026 1225',
-  2027:'0101 0204 0205 0208 0209 0210 0301 0405 0406 0430 0609 0915 0928 1011 1025 1224 1231'
-};
-function planCalendar_(ranges) {
-  const off = new Set();
-  for (const year of Object.keys(PLAN_HOLIDAYS_)) {
-    for (const md of PLAN_HOLIDAYS_[year].split(' ')) off.add(year+'-'+md.slice(0,2)+'-'+md.slice(2));
-  }
-  const valid = date=>/^\d{4}-\d{2}-\d{2}$/.test(date) && planDate_(date,0)===date;
-  for (let [from,to] of ranges) {
-    if (!from&&!to) continue;
-    to=to||from;
-    if (!valid(from)||!valid(to)||from>to||planDate_(from,366)<to) throw Error('免輪值日期有誤，請檢查起訖日期，每列最多一年');
-    for(let d=from;d<=to;d=planDate_(d,1)) off.add(d);
-  }
-  return off;
 }
 
 function plannerRole_(codes, pass) {
