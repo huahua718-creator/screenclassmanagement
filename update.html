@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>班級系統更新｜大屏班務</title>
+<title>大屏班務系統更新｜教師工具</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f0f6fa;color:#17354b;font:16px/1.6 system-ui,sans-serif}main{max-width:540px;margin:5vh auto;padding:18px}
 article{padding:24px;background:white;border-radius:22px;box-shadow:0 10px 35px #17354b13}h1{font-size:1.6rem;margin:0 0 12px}small,summary,a{color:#11675f}summary{cursor:pointer}p,ol{font-size:15px}ol{padding-left:22px}
@@ -18,7 +18,21 @@ section{background:#eef8f6;padding:14px;border-radius:12px;margin-bottom:16px}se
 </head>
 <body><main><article>
 <small>大屏班務 · 教師工具</small>
-<h1>班級系統更新</h1>
+<h1>大屏班務系統更新</h1>
+<div id="about">
+<p>讓老師更新自己班級試算表內的 Google Apps Script 程式。學生和家長可繼續使用原本的班級六碼與網址。</p>
+<section>
+<strong>如何更新班級</strong>
+<ol><li>在私人裝置進入教師端，以六碼綁定班級，選擇「班級系統更新」。</li>
+<li>先檢查版本。需要更新時，由原部署教師授權，工具會核對班級並備份程式。</li>
+<li>將新版 Code.gs 發布到原部署。若驗證失敗，工具會嘗試還原。若中途斷線，請用同一瀏覽器重新開啟更新頁完成還原。</li></ol>
+<a href="/?role=teacher">進入教師端 →</a>
+</section>
+<h2 style="font-size:1.1rem">為什麼需要 Google 授權？</h2>
+<p>Google Apps Script 的專案管理權限用於讀取、備份及更新程式。部署管理權限用於讓同一個班級網址改用新版，或在失敗時切回舊版。</p>
+<p>這兩項權限涵蓋帳號的指令碼專案。本工具僅處理核對成功的班級，授權請求由瀏覽器直接傳給 Google。更新工具不要求存取雲端硬碟或試算表內容的 OAuth 權限。</p>
+</div>
+<div id="updatePanel" hidden>
 <section><div>班級代碼<b id="code">—</b></div><div>目前版本<b id="current">檢查中</b></div><div>最新版本<b id="latest">檢查中</b></div></section>
 <p>使用原部署者的 Google 帳號。更新前會備份完整程式，保留班級六碼、試算表和原部署網址。驗證失敗時自動還原。</p>
 <label for="project">Apps Script 指令碼 ID</label>
@@ -30,4 +44,5 @@ section{background:#eef8f6;padding:14px;border-radius:12px;margin-bottom:16px}se
 <li>此瀏覽器會記住指令碼 ID 及未完成的復原進度。請勿在共用大屏上操作。</li></ol></details>
 <p role="status" aria-live="polite" id="status">正在回查班級…</p>
 <button id="run" disabled>授權並一鍵更新</button>
-</article><footer><a href="/update-privacy.html">更新工具隱私權說明</a> · <a href="/?role=teacher" id="back">返回教師端</a></footer></main></body></html>
+</div>
+</article><footer><a href="/update-privacy.html">隱私權政策</a> · <a href="/?role=teacher" id="back">教師端</a></footer></main></body></html>

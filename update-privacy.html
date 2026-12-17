@@ -1,9 +1,14 @@
-<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>大屏班務系統更新｜隱私權說明</title>
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>大屏班務系統更新｜隱私權政策</title>
 <style>body{max-width:680px;margin:4vh auto;padding:20px;font:17px/1.75 system-ui;color:#17354b}h2,a{color:#11675f}</style>
 <h1>大屏班務系統更新</h1>
 <p>本工具供原部署教師更新自己班級的 Google Apps Script 程式、保留原部署網址與班級綁定。請從<a href="/?role=teacher">教師端</a>選擇「班級系統更新」。</p>
-<h2>隱私權說明</h2>
+<h2>隱私權政策</h2>
+<p>本政策適用於<a href="/update.html">大屏班務系統更新</a>。班級日常使用的試算表、照片及辨識功能由各班另行管理。</p>
+<h3>存取與使用</h3>
 <p>更新工具要求 Google Apps Script 專案及部署管理權限，以讀取原始碼和部署資訊、建立備份版本、寫入正式版程式及更新部署，失敗時還原。這兩項 Google 權限涵蓋帳戶的指令碼專案，工具只處理與六碼對應且經核對的部署。</p>
+<h3>傳輸、分享與保護</h3>
+<p>本工具透過 HTTPS 傳輸資料。請在自己保管的裝置上操作，完成後關閉更新頁。</p>
 <p>瀏覽器將六碼送到中央名錄查詢班級網址，從正式站讀取公開程式及校驗資料。Google 存取權杖只在本頁記憶體短暫使用，授權的 API 請求直接送到 Google。更新工具不將教師程式原始碼、權杖或學生資料交給 Vercel 或其他第三方，不作廣告、出售或模型訓練。班級的版本檢查只確認版本及試算表連線。</p>
-<p>程式備份存在老師自己的 Google Apps Script 版本記錄，依 Google 服務規則保留。瀏覽器保留指令碼 ID 及尚未完成的還原記錄，還原或更新成功即移除該次復原記錄。完成更新後可清除網站資料，亦可在 <a href="https://myaccount.google.com/connections">Google 帳戶</a>撤銷授權。</p>
+<h3>保存、刪除與撤銷</h3>
+<p>程式備份存在老師自己的 Google Apps Script 版本記錄，依 Google 服務規則保留。瀏覽器保留指令碼 ID 及尚未完成的還原記錄（版本編號、部署說明與程式校驗值），還原或更新成功即移除該次復原記錄。指令碼 ID 會保留到清除網站資料為止。完成更新後可在瀏覽器設定中清除 screenclass.vercel.app 的網站資料，這也會移除本機的班級綁定，亦可在 <a href="https://myaccount.google.com/connections">Google 帳戶</a>撤銷授權。撤銷授權不會刪除原專案，請在 Google Apps Script 管理自己的專案與版本。</p>
 <p>本工具依 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 服務使用者資料政策</a>與有限使用要求處理資料。如需支援請使用 Google 授權畫面所列的支援信箱，請勿提供學生資料、金鑰或通行碼。</p></html>
