@@ -1087,6 +1087,14 @@
     #planStatus { color:#86500c }
     @media(max-width:1000px) { #mainScreen.planner-on #classHome { grid-template-columns:1fr; grid-template-rows:minmax(360px,1fr) auto } }
     .home-tools .plan-card[hidden] { display:none }
+    .plan-input { width:100%; padding:12px; border:1px solid #a3b8ca; border-radius:10px; font-size:1em; margin:8px 0 }
+    #photoPlan { max-width:740px }
+    #photoPreview { grid-template-columns:1.3em repeat(5,minmax(0,1fr)); gap:3px; margin-bottom:12px }
+    #photoPreview input { min-width:0; width:100%; text-align:center; font-size:16px; padding:10px 0; color:#163347; border:1px solid #bad6dc; border-radius:6px }
+    #photoPreview input:placeholder-shown { background:#fff6de }
+    #photoStatus { color:#075c58; font-weight:bold }
+    #teacherSchedule[hidden] { display:none }
+    #planConfirm [hidden] { display:none }
   </style>
 </head>
 <body>
@@ -1257,6 +1265,9 @@
   <!-- 教師手機端畫面 -->
   <div id="teacherScreen" style="display:none;">
     <div class="teacher-card-grid">
+      <button hidden class="mobile-btn-card" id="teacherSchedule" style="border-top:5px solid #0f766e">
+        <h3>📅 基本課表辨識</h3><p>拍照或上傳，檢查後匯入固定課表</p>
+      </button>
       <div class="mobile-btn-card" style="border-top: 5px solid #06b6d4;" onclick="openGeneralAudioModal()">
         <h3>🎙️ 班級記事語音錄音</h3>
         <p>口述新增明天考試、作業或提醒事項</p>
@@ -2048,14 +2059,30 @@
     </form>
   </dialog>
 
+  <dialog id="photoPlan" class="plan-dialog">
+    <header><h2>基本課表</h2><button id="photoClose">關閉</button></header>
+    <p>請只拍課表，避免包含學生個資。圖片會送至 Gemini 辨識，確認後才會取代固定課表。</p>
+    <label>教師班務通行碼<input id="photoPass" class="plan-input" type="password" autocomplete="off" maxlength="64" placeholder="班務權限 B2"></label>
+    <input hidden id="planCamera" type="file" accept="image/*" capture="environment">
+    <input hidden id="planFile" type="file" accept="image/*">
+    <div class="plan-actions">
+      <button id="takePhoto">拍攝課表</button>
+      <button id="pickPhoto">上傳圖片</button>
+    </div>
+    <p role="status" id="photoStatus"></p>
+    <div id="photoPreview" class="plan-grid"></div>
+    <button id="publishPlan" class="primary" hidden>確認取代基本課表</button>
+  </dialog>
   <dialog id="planPanel" class="plan-dialog">
-    <header><h2 id="planHeading"></h2><button id="planRefresh">更新</button><button onclick="this.closest('dialog').close()">關閉</button></header>
+    <header><h2 id="planHeading"></h2><button id="editBase">基本課表</button><button id="planRefresh">更新</button><button onclick="this.closest('dialog').close()">關閉</button></header>
     <p id="planStatus" role="status"></p>
     <div id="planContent"></div>
   </dialog>
   <dialog id="planConfirm" class="plan-dialog">
     <h2 id="changeHeading"></h2>
     <p id="changeText"></p>
+    <label id="subjectLabel" hidden>固定科目（清空代表空堂）<input id="planSubject" class="plan-input" maxlength="24"></label>
+    <label>幹部或教師班務通行碼<input id="planPass" type="password" class="plan-input" autocomplete="off" maxlength="64"></label>
     <select id="planTarget" aria-label="指定代班人選"></select>
     <div class="plan-actions">
       <button onclick="this.closest('dialog').close()">取消</button>
@@ -2251,6 +2278,7 @@
       if (currentRole === 'teacher') {
         document.getElementById('teacherScreen').style.display = 'flex';
         document.getElementById('headerBtns').style.display = 'none';
+        initTeacherSchedule();
         updateDynamicTitles('teacher');
       } else if (currentRole === 'parent') {
         setupParentView();
@@ -2863,6 +2891,84 @@ function showWritingBoard(open) {
 }
 
 // 正式班課表及輪值。只顯示伺服器確認的結果。
+function initTeacherSchedule() {
+  if(isDemoMode()) return;
+  const el=id=>document.getElementById(id);
+  const dlg=el('photoPlan'), status=el('photoStatus'), preview=el('photoPreview');
+  const publish=el('publishPlan'), pass=el('photoPass');
+  let revision, busy=false;
+  function lock(value) {
+    busy=value;
+    for(const item of dlg.querySelectorAll('button,input')) item.disabled=value;
+  }
+  function clear() {
+    preview.replaceChildren();
+    publish.hidden=true;
+    status.textContent='';
+  }
+  dlg.oncancel=e=>{if(busy) e.preventDefault();};
+  dlg.onclose=()=>{clear();pass.value='';};
+  el('photoClose').onclick=()=>dlg.close();
+  el('teacherSchedule').hidden=false;
+  el('teacherSchedule').onclick=()=>dlg.showModal();
+  function selectFile(id) {
+    if(!pass.value.trim()){pass.focus();status.textContent='請先填寫教師班務通行碼。';return;}
+    el(id).click();
+  }
+  el('takePhoto').onclick=()=>selectFile('planCamera');
+  el('pickPhoto').onclick=()=>selectFile('planFile');
+  el('planCamera').onchange=el('planFile').onchange=async e=>{
+    const file=e.target.files[0];
+    e.target.value='';
+    if(!file||busy) return;
+    clear();
+    lock(true);
+    status.textContent='正在辨識課表，請稍候…';
+    try {
+      const image=await compressImage(file,1600,0.86);
+      if(image.length>2800023) throw Error('照片太大，請裁切後再上傳。');
+      const current=await callGAS('getClassPlanner');
+      if(!current?.revision) throw Error('請先更新正式班 Code.gs。');
+      revision=current.revision;
+      const result=await callGAS('recognizeSchedule',{image,pass:pass.value.trim()});
+      if(!result?.success) throw Error(result?.error||'請先更新正式班 Code.gs。');
+      function label(text) {
+        const b=document.createElement('b');
+        b.textContent=text;
+        preview.append(b);
+      }
+      for(const day of '節一二三四五') label(day);
+      result.grid.forEach((name,i)=>{
+        const row=Math.floor(i/5)+1;
+        if(i%5===0) label(String(row));
+        const input=document.createElement('input');
+        input.setAttribute('aria-label','週'+'一二三四五'[i%5]+'第'+row+'節');
+        input.maxLength=24;
+        input.value=name;
+        input.placeholder='空堂';
+        preview.append(input);
+      });
+      status.textContent='請逐格核對，往下滑確認儲存。本週調課會保留。';
+      publish.hidden=false;
+    } catch(err) {status.textContent=err.message||'無法開啟圖片，請改用 JPG 或 PNG。';}
+    finally {lock(false);}
+  };
+  publish.onclick=async()=>{
+    if(busy) return;
+    lock(true);
+    status.textContent='正在寫入試算表…';
+    try {
+      const grid=Array.from(preview.querySelectorAll('input'),n=>n.value.trim());
+      const r=await callGAS('changeClassPlanner',{kind:'匯入課表',pass:pass.value.trim(),grid,revision});
+      if(!r?.success) throw Error(r?.error||'儲存失敗');
+      clear();
+      pass.value='';
+      status.textContent='已儲存 '+grid.filter(Boolean).length+' 節課。大屏可按更新查看。';
+    } catch(err) {status.textContent=err.message;}
+    finally {lock(false);}
+  };
+}
+
 function initPlanner() {
   if (isDemoMode()) return;
   const el = id=>document.getElementById(id);
@@ -2886,7 +2992,25 @@ function initPlanner() {
     content.replaceChildren();
     picked=null;
     el('planStatus').textContent=message;
-    if (mode==='week') {
+    if(mode==='base') {
+      content.append(node('p','點選要修正的固定科目，請幹部或老師確認。修正會影響每週，臨時調課請回本週課表。'));
+      const grid=node('div','','plan-grid');
+      for(const label of ['節次','週一','週二','週三','週四','週五']) grid.append(node('b',label));
+      state.base.forEach((name,i)=>{
+        if(i%5===0) grid.append(node('b',String(i/5+1)));
+        const btn=node('button',name||'—');
+        btn.dataset.base=i;
+        btn.style.touchAction='auto';
+        btn.style.cursor='pointer';
+        btn.onclick=()=>{
+          pending={kind:'修正課表',slot:i};
+          el('planSubject').value=name;
+          confirmChange('修正基本課表','週'+'一二三四五'[i%5]+'第'+(Math.floor(i/5)+1)+'節');
+        };
+        grid.append(btn);
+      });
+      content.append(grid);
+    } else if (mode==='week') {
       content.append(node('p',state.base.some(Boolean)?
         '拖曳課程，或依序點兩格交換。橘色代表本週調整，下週恢復原課表。':
         '請在試算表「班級課表」B2 至 F9 填寫週一到週五的課程，再按更新。'));
@@ -2909,7 +3033,8 @@ function initPlanner() {
     } else {
       content.append(node('p',state.warning||(!state.hasRoster?
         '請在試算表「值日輪值」A2 起填入輪值順序，或在 Students 填入座號與姓名。B2 設起始日，C2 設每日人數。':
-        '點選第一列的值日生登記缺席。順延會由下一位遞補，指定代班只替換當日。週六日跳過。')));
+        '點選第一列的值日生登記缺席。順延會由下一位遞補，指定代班只替換當日。週末與免輪值日自動順延。')));
+      if(state.skipped?.length) content.append(node('p','免輪值日　'+state.skipped.map(d=>d.slice(5)).join('、')));
       if(!first && state.hasRoster && !state.warning) content.append(node('p','未來兩週尚未開始輪值。'));
       state.days.forEach((d,i)=>{
         const row=node('div','','shift-row');
@@ -2982,7 +3107,12 @@ function initPlanner() {
     el('changeText').textContent=text;
     el('deferDuty').hidden=el('planTarget').hidden=!!pending.kind;
     el('planSave').textContent=pending.kind?'確認調課':'指定代班';
+    const correcting=pending.kind==='修正課表';
+    el('subjectLabel').hidden=!correcting;
+    el('planPass').value='';
+    if(correcting) el('planSave').textContent='儲存修正';
     confirmBox.showModal();
+    el(correcting?'planSubject':'planPass').focus();
   }
   async function sync(change) {
     if(busy||confirmBox.open) return;
@@ -3008,17 +3138,33 @@ function initPlanner() {
   }
   function open(which){
     mode=which;
+    el('editBase').hidden=mode!=='week';
     el('planHeading').textContent=mode==='week'?'本週課表':'值日輪值';
     content.replaceChildren();
     panel.showModal();
     if(state) render();
     else sync();
   }
-  el('planSave').onclick=()=>{
-    confirmBox.close();
-    sync(pending.kind?pending:{...pending,kind:'代班',target:el('planTarget').value});
+  el('editBase').onclick=()=>{
+    if(busy||!state) return;
+    mode=mode==='base'?'week':'base';
+    el('planHeading').textContent=mode==='base'?'基本課表':'本週課表';
+    el('editBase').textContent=mode==='base'?'本週課表':'基本課表';
+    render();
   };
-  el('deferDuty').onclick=()=>{confirmBox.close();sync({...pending,kind:'順延'});};
+  panel.addEventListener('close',()=>{el('editBase').textContent='基本課表';});
+  confirmBox.addEventListener('close',()=>{el('planPass').value='';});
+  function submitChange(kind){
+    const pass=el('planPass').value.trim();
+    if(!pass){el('planPass').focus();return;}
+    const change={...pending,kind,pass};
+    if(kind==='修正課表') change.subject=el('planSubject').value.trim();
+    if(kind==='代班') change.target=el('planTarget').value;
+    confirmBox.close();
+    sync(change);
+  }
+  el('planSave').onclick=()=>submitChange(pending.kind||'代班');
+  el('deferDuty').onclick=()=>submitChange('順延');
   el('planRefresh').onclick=()=>sync();
   schedule.onclick=()=>open('week');
   duty.onclick=()=>open('duty');

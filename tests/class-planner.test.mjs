@@ -36,3 +36,35 @@ test('defer to next school day, exclude absentees and preserve order for named c
   assert.throws(()=>gas.planDuties_(roster,7,date,date,[]));
   assert.equal(gas.planDuties_([],1,date,date,[]).length,0);
 });
+
+test('Taiwan holidays and inclusive custom ranges do not consume duty turns',()=>{
+  const off=gas.planCalendar_([['2026-12-18','2026-12-21'],['2026-12-23','']]);
+  assert(off.has('2026-12-25') && off.has('2027-02-10'));
+  const days=gas.planDuties_(['A','B','C'],1,'2026-12-17','2026-12-17',[],off);
+  assert.equal(days[1].date,'2026-12-22');
+  assert.equal(days[1].assigned[0],'B');
+  assert.equal(days[2].date,'2026-12-24');
+  assert.equal(days[3].date,'2026-12-28');
+  assert.equal(days[3].assigned[0],'A');
+  assert.throws(()=>gas.planCalendar_([['2026-12-20','2026-12-19']]));
+  assert.throws(()=>gas.planCalendar_([['2026-02-30','']]));
+});
+
+test('planner rejects anonymous edits and reserves recognition and import for teachers',()=>{
+  const sheet={getRange:()=>({getDisplayValues:()=>[['teacher-test'],['officer-test']]})};
+  gas.CacheService={getScriptCache:()=>({get(){},put(){},remove(){}})};
+  const check=input=>gas.plannerAuthorize_(sheet,input);
+  assert.throws(()=>check({role:'教師'}));
+  assert.throws(()=>check({pass:'officer-test',action:'recognizeSchedule'}));
+  assert.throws(()=>check({pass:'officer-test',kind:'匯入課表'}));
+  assert.equal(check({pass:'teacher-test',kind:'匯入課表'}),'教師');
+  assert.equal(check({pass:'officer-test',kind:'修正課表'}),'幹部');
+  assert.equal(gas.plannerRole_(['identical','identical'],'identical'),'');
+});
+
+test('reject empty, malformed and formula-based timetable imports',()=>{
+  assert.throws(()=>gas.planGrid_(['國文']));
+  assert.throws(()=>gas.planGrid_(Array(40).fill('')));
+  assert.throws(()=>gas.planSubject_('  =1+2'));
+  assert.equal(gas.planGrid_(Array(40).fill(' 國文 '))[0],'國文');
+});
