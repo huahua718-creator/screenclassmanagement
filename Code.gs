@@ -13,6 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
+const CLASS_RELEASE_ = '2026.12.17.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -57,7 +58,8 @@ function showClassLinks() {
   const links=['screen','teacher','parent'].map((role,i)=>
     '<p><a target="_blank" rel="noopener" href="https://screenclass.vercel.app/?role='+role+'&amp;code='+result.code+'">'+['開啟班級大屏','開啟教師手機端','開啟家長端'][i]+'</a></p>').join('');
   ui.showModalDialog(HtmlService.createHtmlOutput('<h2>班級代碼 '+result.code+'</h2>'+links+
-    '<p>教師通行碼請見「班務權限」B2。請勿分享試算表或教師通行碼。</p>').setHeight(265),'班級已註冊');
+    '<p><a target="_blank" rel="noopener" href="https://screenclass.vercel.app/update.html#'+result.code+'/'+ScriptApp.getScriptId()+'">檢查班級版本與更新</a></p>'+
+    '<p>教師通行碼請見「班務權限」B2。請勿分享試算表或教師通行碼。</p>').setHeight(320),'班級已註冊');
 }
 
 function getClassSpreadsheet() {
@@ -289,6 +291,11 @@ function normalizeDateStr(val) {
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
+    if (data.action === 'classVersion') {
+      const book=getClassSpreadsheet();
+      const ready=book.getId()!==CLASS_TEMPLATE_ID_ && !!book.getSheetByName('Students');
+      return ContentService.createTextOutput(JSON.stringify({version:CLASS_RELEASE_,ready})).setMimeType(ContentService.MimeType.JSON);
+    }
     if (data.action === 'ping') {
       return ContentService.createTextOutput(JSON.stringify({ status: 'pong' }))
         .setMimeType(ContentService.MimeType.JSON);

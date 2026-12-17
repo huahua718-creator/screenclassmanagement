@@ -1093,7 +1093,7 @@
     #photoPreview input { min-width:0; width:100%; text-align:center; font-size:16px; padding:10px 0; color:#163347; border:1px solid #bad6dc; border-radius:6px }
     #photoPreview input:placeholder-shown { background:#fff6de }
     #photoStatus { color:#075c58; font-weight:bold }
-    #teacherSchedule[hidden] { display:none }
+    #teacherUpdate[hidden],#teacherSchedule[hidden] { display:none }
     #planConfirm [hidden] { display:none }
   </style>
 </head>
@@ -1265,6 +1265,9 @@
   <!-- 教師手機端畫面 -->
   <div id="teacherScreen" style="display:none;">
     <div class="teacher-card-grid">
+      <button hidden class="mobile-btn-card" id="teacherUpdate" style="border-top:5px solid #2563eb">
+        <h3>🔄 班級系統更新</h3><p>檢查版本、自動備份與重新部署</p>
+      </button>
       <button hidden class="mobile-btn-card" id="teacherSchedule" style="border-top:5px solid #0f766e">
         <h3>📅 基本課表辨識</h3><p>拍照或上傳，檢查後匯入固定課表</p>
       </button>
@@ -2951,6 +2954,12 @@ function initTeacherSchedule() {
   dlg.oncancel=e=>{if(busy) e.preventDefault();};
   dlg.onclose=()=>{clear();pass.value='';};
   el('photoClose').onclick=()=>dlg.close();
+  el('teacherUpdate').hidden=false;
+  el('teacherUpdate').onclick=()=>{
+    const code=localStorage.getItem('CLASS_CODE')||'';
+    if(!/^[A-Z0-9]{6}$/.test(code)) return alert('請先使用六碼綁定正式班級');
+    window.open('/update.html#'+code,'_blank','noopener,noreferrer');
+  };
   el('teacherSchedule').hidden=false;
   el('teacherSchedule').onclick=()=>dlg.showModal();
   function selectFile(id) {

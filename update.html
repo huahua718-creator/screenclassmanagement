@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>班級系統更新｜大屏班務</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f6fa;color:#17354b;font:16px/1.6 system-ui,sans-serif}main{max-width:540px;margin:5vh auto;padding:18px}
+article{padding:24px;background:white;border-radius:22px;box-shadow:0 10px 35px #17354b13}h1{font-size:1.6rem;margin:0 0 12px}small,summary,a{color:#11675f}summary{cursor:pointer}p,ol{font-size:15px}ol{padding-left:22px}
+label{display:block;font-weight:600}input,button{width:100%;font:inherit;padding:12px;border-radius:12px}
+input{margin:6px 0 12px;border:1px solid #92aaba}button{border:0;background:#11675f;color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.6;cursor:wait}
+section{background:#eef8f6;padding:14px;border-radius:12px;margin-bottom:16px}section div{display:flex;justify-content:space-between;gap:8px}
+#status{white-space:pre-line;overflow-wrap:anywhere;font-weight:600}#status.error{color:#a33316}footer{padding:16px;text-align:center}
+</style>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script type="module" src="/update-page.mjs"></script>
+</head>
+<body><main><article>
+<small>大屏班務 · 教師工具</small>
+<h1>班級系統更新</h1>
+<section><div>班級代碼<b id="code">—</b></div><div>目前版本<b id="current">檢查中</b></div><div>最新版本<b id="latest">檢查中</b></div></section>
+<p>使用原部署者的 Google 帳號。更新前會備份完整程式，保留班級六碼、試算表和原部署網址。驗證失敗時自動還原。</p>
+<label for="project">Apps Script 指令碼 ID</label>
+<input id="project" maxlength="150" autocomplete="off" spellcheck="false" placeholder="第一次使用請貼上指令碼 ID">
+<details><summary>首次設定與權限說明</summary><ol>
+<li>在 <a href="https://script.google.com/home/usersettings" target="_blank" rel="noopener">Google Apps Script 設定</a>開啟 Google Apps Script API。</li>
+<li>從班級試算表開啟「擴充功能 → Apps Script → 專案設定」，複製指令碼 ID。新版也可以從試算表「班務大屏 → 部署後取得六碼與連結」開啟更新頁。</li>
+<li>Google 授權可管理該帳號的指令碼及部署。本頁只更新與六碼相符的班級。短效權杖僅在本頁使用，直接連線至 Google。</li>
+<li>此瀏覽器會記住指令碼 ID 及未完成的復原進度。請勿在共用大屏上操作。</li></ol></details>
+<p role="status" aria-live="polite" id="status">正在回查班級…</p>
+<button id="run" disabled>授權並一鍵更新</button>
+</article><footer><a href="/update-privacy.html">更新工具隱私權說明</a> · <a href="/?role=teacher" id="back">返回教師端</a></footer></main></body></html>
