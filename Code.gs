@@ -237,6 +237,8 @@ function doPost(e) {
       result = validateStudentLogin(data);
     } else if (action === 'getStudentMissingItems') {
       result = getStudentMissingItems(data.studentNo);
+    } else if (action === 'getClassPlanner' || action === 'changeClassPlanner') {
+      result = classPlanner_(data);
     } else if (action === 'getTodayTasks' || action === 'getTodayReminders') {
       result = getTodayTasks(data);
     } else if (action === 'submitMissingText') {
@@ -1684,3 +1686,135 @@ function uploadAndRecognizeStudentPhoto(data) {
   }
 }
 
+
+// 班務異動以追加方式保存。日期一律採台灣日曆，日期運算使用 UTC 午夜。
+function planDate_(date, delta) {
+  return new Date(Date.parse(date + 'T00:00:00Z') + delta * 86400000).toISOString().slice(0,10);
+}
+function planDay_(date) {
+  return (new Date(date + 'T00:00:00Z').getUTCDay()+6)%7;
+}
+
+function planWeek_(base, events, monday) {
+  const grid = base.slice();
+  for (const [time, week, kind, a, b] of events) {
+    if (kind !== '調課' || week !== monday) continue;
+    const i = Number(a), j = Number(b);
+    if ([i,j].every(n=>Number.isInteger(n) && n>=0 && n<40)) {
+      [grid[i],grid[j]] = [grid[j],grid[i]];
+    }
+  }
+  return grid;
+}
+
+// 依序從隊首取人。順延者移至明日隊首，遞補者輪到隊尾，指定代班不動原隊列。
+function planDuties_(people, count, start, today, events) {
+  const days = [];
+  if (!people.length) return days;
+  if (new Set(people).size !== people.length || people.length>100 ||
+      !Number.isInteger(count) || count<1 || count>people.length ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(start) || planDate_(start,0)!==start ||
+      start < planDate_(today,-3650)) throw Error('請檢查輪值順序、起始日與每日人數');
+  const changes = new Map();
+  for (const [,date,kind,who,to] of events) {
+    if (!['順延','代班'].includes(kind)) continue;
+    if (!changes.has(date)) changes.set(date,[]);
+    changes.get(date).push({kind,who,to});
+  }
+  let queue = people.slice();
+  for (let date=start;date<=planDate_(today,13);date=planDate_(date,1)) {
+    if (planDay_(date)>=5) continue;
+    const assigned = queue.splice(0,count);
+    const original = assigned.slice(), absent = [], deferred = [];
+    for (const {kind,who,to} of changes.get(date)||[]) {
+      const index = assigned.indexOf(who);
+      if (index<0 || !people.includes(to) || assigned.includes(to) || absent.includes(to)) continue;
+      absent.push(who);
+      assigned[index]=to;
+      if (kind==='順延') {
+        deferred.push(who);
+        queue = queue.filter(x=>x!==to);
+      }
+    }
+    queue = [...new Set([...deferred,...queue,...original,...assigned])];
+    if (date>=today) days.push({date,assigned,original,absent,
+      available:queue.filter(x=>!assigned.includes(x)&&!absent.includes(x))});
+  }
+  return days;
+}
+
+function classPlanner_(input) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = getClassSpreadsheet();
+    const today = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
+    const monday = planDate_(today,-planDay_(today));
+    function tab(name,headers,setup) {
+      let s = ss.getSheetByName(name);
+      if (!s) {
+        s = ss.insertSheet(name);
+        s.getRange(1,1,1,headers.length).setValues([headers]).setBackground('#145962').setFontColor('white').setFontWeight('bold');
+        s.setFrozenRows(1);
+        s.setColumnWidths(1,headers.length,152);
+        setup(s);
+      }
+      if (s.getRange(1,1).getDisplayValue()!==headers[0]) throw Error('請檢查「'+name+'」欄名');
+      return s;
+    }
+    const timetable = tab('班級課表',['節次','星期一','星期二','星期三','星期四','星期五'],s=>{
+      s.getRange('A2:A9').setValues(Array.from({length:8},(_,i)=>['第'+(i+1)+'節']));
+      s.getRange('B2:F9').setNumberFormat('@').setBackground('#eef8f7');
+    });
+    const duty = tab('值日輪值',['輪值順序（每列一人）','起始日','每日人數'],s=>{
+      s.getRange('A2:B101').setNumberFormat('@');
+      s.getRange('B2:C2').setValues([[today,1]]);
+      s.getRange('A1').setNote('可填座號或不重複的稱呼。全空時自動依 Students 座號輪值。');
+    });
+    const log = tab('班務異動',['登記時間','週一或值日日期','類型','原格序／缺席','目標格序／接替','原課程','目標課程'],s=>{
+      s.getRange('A:G').setNumberFormat('@');
+      s.getRange('D1').setNote('調課格序從 0 起算，每節依序週一至週五，第二節從 5 起。');
+    });
+    const base = timetable.getRange('B2:F9').getDisplayValues().flat().map(x=>x.trim());
+    const config = duty.getRange(2,1,Math.min(101,Math.max(1,duty.getLastRow()-1)),3).getDisplayValues();
+    let people = config.map(r=>r[0].trim()).filter(Boolean);
+    if (!people.length) {
+      const students = ss.getSheetByName('Students');
+      if (students && students.getLastRow()>2) people = students.getRange(3,1,students.getLastRow()-2,2).getDisplayValues()
+        .filter(r=>r[0]&&r[1]).map(r=>r[0].trim()+' 號');
+    }
+    const rawStart = duty.getRange('B2').getValue();
+    const start = rawStart instanceof Date ? Utilities.formatDate(rawStart,ss.getSpreadsheetTimeZone(),'yyyy-MM-dd') : config[0][1].trim();
+    const count = Number(config[0][2]);
+    const events = log.getLastRow()>1 ? log.getRange(2,1,log.getLastRow()-1,7).getDisplayValues() : [];
+    function view() {
+      const grid = planWeek_(base,events,monday);
+      let days=[], warning='';
+      try { days=planDuties_(people,count,start,today,events); }
+      catch(e) { warning='請檢查值日輪值的起始日、人數和重複姓名'; }
+      const revision=Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+        JSON.stringify([today,base,grid,people,start,count,events.length,days])));
+      return {success:true,revision,today,monday,base,grid,days,warning,hasRoster:people.length>0};
+    }
+    const state=view();
+    if (input.action==='getClassPlanner') return state;
+    if (input.revision!==state.revision) throw Error('資料已更新，請重新整理再操作');
+    const stamp = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
+    let row;
+    if (input.kind==='調課') {
+      const {from,to}=input;
+      if (![from,to].every(i=>Number.isInteger(i)&&i>=0&&i<40) || !state.grid[from] || state.grid[from]===state.grid[to]) throw Error('請選擇不同課程');
+      row=[stamp,monday,'調課',String(from),String(to),state.grid[from],state.grid[to]];
+    } else {
+      const day=state.days.find(d=>d.date===input.date);
+      if (!day || !day.assigned.includes(input.who) || !['順延','代班'].includes(input.kind)) throw Error('請確認值日日期與人選');
+      const target=input.kind==='順延'?day.available[0]:input.target;
+      if (!day.available.includes(target)) throw Error('無可用代班人選');
+      row=[stamp,day.date,input.kind,input.who,target,'',''];
+    }
+    log.getRange(log.getLastRow()+1,1,1,7).setNumberFormat('@').setValues([row.map(x=>x.startsWith('=')?"'"+x:x)]);
+    SpreadsheetApp.flush();
+    events.push(row);
+    return view();
+  } finally { lock.releaseLock(); }
+}

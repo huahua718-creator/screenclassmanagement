@@ -1056,6 +1056,37 @@
     @media(max-width:760px),(max-height:510px) {
       #classHome { grid-template-columns:1fr; grid-template-rows:minmax(300px,1fr) auto }
     }
+    #mainScreen.planner-on .home-tools { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:1.5fr repeat(3,1fr); min-height:490px }
+    #mainScreen.planner-on .home-tools button { font-size:clamp(18px,1.55vw,34px); flex-direction:row; gap:10px }
+    #mainScreen.planner-on .home-tools svg { width:1.45em }
+    #mainScreen.planner-on .home-tools .plan-card { flex-direction:column; align-items:stretch; text-align:left; padding:1em; color:white; background:#115e59; border-color:transparent }
+    #mainScreen.planner-on .home-tools .plan-card + .plan-card { background:#304574 }
+    .plan-card span { font-size:.85em; font-weight:500; overflow-wrap:anywhere; line-height:1.45 }
+    #mainScreen.planner-on .day-panel { min-height:360px }
+    .plan-dialog { margin:auto; width:min(1120px,96vw); max-height:94vh; padding:clamp(14px,2vw,32px); border:0; border-radius:22px; color:#163347; background:#f6fafc; font-size:clamp(17px,1.45vw,26px) }
+    .plan-dialog::backdrop { background:#102537aa }
+    .plan-dialog header,.plan-actions,.shift-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+    .plan-dialog header { border-radius:15px; background:#143950; color:white; padding:14px 20px }
+    .plan-dialog h2 { font-size:1.3em; margin-right:auto }
+    .plan-dialog button,.plan-dialog select { font-size:inherit; min-height:46px; border-radius:12px; padding:10px; background:#ddecf5; color:#153b53 }
+    .plan-dialog button.primary { background:#086962; color:#fff }
+    .plan-dialog button:disabled { opacity:.55; cursor:wait }
+    .plan-dialog p { margin:14px 0; line-height:1.5 }
+    #planContent { overflow:auto }
+    .plan-grid { display:grid; grid-template-columns:3em repeat(5,minmax(76px,1fr)); gap:6px; text-align:center; align-items:center; padding:4px }
+    .plan-grid b { padding:6px; font-size:.9em }
+    .plan-grid button { touch-action:none; user-select:none; overflow-wrap:anywhere; border:2px solid transparent; cursor:grab }
+    .plan-grid .changed { background:#ffedc8; color:#7a3800 }
+    .plan-grid .picked,.plan-grid .over { border-color:#067b76; background:#c0f9ec }
+    .shift-row { background:white; margin:8px 0; padding:13px; border-radius:14px; border:1px solid #d3e1ec }
+    .shift-row b { min-width:6em }
+    .shift-row small { color:#855021 }
+    #planConfirm { width:min(560px,95vw) }
+    .plan-actions { justify-content:flex-end; margin-top:16px }
+    .plan-dialog select { width:100%; border:1px solid #869eae }
+    #planStatus { color:#86500c }
+    @media(max-width:1000px) { #mainScreen.planner-on #classHome { grid-template-columns:1fr; grid-template-rows:minmax(360px,1fr) auto } }
+    .home-tools .plan-card[hidden] { display:none }
   </style>
 </head>
 <body>
@@ -1190,6 +1221,8 @@
         <div id="homeTasks" tabindex="0" aria-labelledby="homeTitle">正在讀取任務…</div>
       </section>
       <nav class="home-tools" aria-label="班級常用工具">
+        <button hidden id="scheduleCard" class="plan-card">本週課表 ›<span>讀取中…</span></button>
+        <button hidden id="dutyCard" class="plan-card">值日輪值 ›<span>讀取中…</span></button>
         <button onclick="openReminders()" style="--tile:#dcf4eb;--ink:#096451"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4z M8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5"/></svg>班級提醒</button>
         <button onclick="showWritingBoard(true)" style="--tile:#dbeafe;--ink:#194e99"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4M12 21h9"/></svg>寫字板</button>
         <button onclick="openCountdownTool()" style="--tile:#fff0d9;--ink:#93430a"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M10 2h4m-2 0v4m0 4v4l3 2m3-8 2-2"/></svg><span id="homeTimer">倒數計時</span></button>
@@ -2015,6 +2048,21 @@
     </form>
   </dialog>
 
+  <dialog id="planPanel" class="plan-dialog">
+    <header><h2 id="planHeading"></h2><button id="planRefresh">更新</button><button onclick="this.closest('dialog').close()">關閉</button></header>
+    <p id="planStatus" role="status"></p>
+    <div id="planContent"></div>
+  </dialog>
+  <dialog id="planConfirm" class="plan-dialog">
+    <h2 id="changeHeading"></h2>
+    <p id="changeText"></p>
+    <select id="planTarget" aria-label="指定代班人選"></select>
+    <div class="plan-actions">
+      <button onclick="this.closest('dialog').close()">取消</button>
+      <button id="deferDuty">順延</button>
+      <button class="primary" id="planSave">確認調課</button>
+    </div>
+  </dialog>
   <script>
     const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwMznkA2O1oyBBCi3tPTylTw-H8rUFowLB6-F0IgBsmQnOVMkPDZE1Ixgjd63XfhsTaKQ/exec";
     // 📖 中央名錄 GAS 網址 (開發者部署 Code_CentralDirectory.gs 後填入此處，專門負責 6 碼代碼發放與電話簿查詢)
@@ -2814,7 +2862,174 @@ function showWritingBoard(open) {
   document.getElementById(open ? 'penBtn' : 'homeRefresh').focus({preventScroll:true});
 }
 
+// 正式班課表及輪值。只顯示伺服器確認的結果。
+function initPlanner() {
+  if (isDemoMode()) return;
+  const el = id=>document.getElementById(id);
+  const panel=el('planPanel'), content=el('planContent'), confirmBox=el('planConfirm');
+  const schedule=el('scheduleCard'), duty=el('dutyCard');
+  let state, mode, pending, busy=false, picked=null;
+  const node=(tag,text,cls='')=>{
+    const n=document.createElement(tag);
+    n.textContent=text;
+    n.className=cls;
+    return n;
+  };
+  function card(button,text) { button.querySelector('span').textContent=text; }
+  function render(message='') {
+    const day=Math.round((Date.parse(state.today)-Date.parse(state.monday))/86400000);
+    const classes=state.grid.filter((name,i)=>i%5===day && name);
+    card(schedule,day>4?'週末 · 查看本週':classes.slice(0,3).join('、')+(classes.length>3?'…':'')||'查看本週');
+    const first=state.days[0];
+    card(duty,first ? (first.date===state.today?'今日 ':first.date.slice(5)+' ')+first.assigned.slice(0,3).join('、')+(first.assigned.length>3?'…':'') : '查看輪值設定');
+    if (!panel.open) return;
+    content.replaceChildren();
+    picked=null;
+    el('planStatus').textContent=message;
+    if (mode==='week') {
+      content.append(node('p',state.base.some(Boolean)?
+        '拖曳課程，或依序點兩格交換。橘色代表本週調整，下週恢復原課表。':
+        '請在試算表「班級課表」B2 至 F9 填寫週一到週五的課程，再按更新。'));
+      const grid=node('div','','plan-grid');
+      grid.append(node('b','節次'));
+      for(let i=0;i<5;i++){
+        const date=new Date(Date.parse(state.monday)+i*86400000);
+        grid.append(node('b','週'+'一二三四五'[i]+' '+(date.getUTCMonth()+1)+'/'+date.getUTCDate()));
+      }
+      state.grid.forEach((name,i)=>{
+        if(i%5===0) grid.append(node('b',String(i/5+1)));
+        const btn=node('button',name||'—',name!==state.base[i]?'changed':'');
+        btn.dataset.slot=i;
+        btn.setAttribute('aria-label',slot(i));
+        btn.onclick=()=>{ if(!btn.dataset.dragEnd || performance.now()-Number(btn.dataset.dragEnd)>180) choose(i); };
+        grid.append(btn);
+      });
+      enableDrag(grid);
+      content.append(grid);
+    } else {
+      content.append(node('p',state.warning||(!state.hasRoster?
+        '請在試算表「值日輪值」A2 起填入輪值順序，或在 Students 填入座號與姓名。B2 設起始日，C2 設每日人數。':
+        '點選第一列的值日生登記缺席。順延會由下一位遞補，指定代班只替換當日。週六日跳過。')));
+      if(!first && state.hasRoster && !state.warning) content.append(node('p','未來兩週尚未開始輪值。'));
+      state.days.forEach((d,i)=>{
+        const row=node('div','','shift-row');
+        row.append(node('b',d.date.slice(5)+' 週'+'日一二三四五六'[new Date(d.date).getUTCDay()]));
+        for(const who of d.assigned) {
+          const item=node(i?'span':'button',who,i?'':'primary');
+          if(!i) item.onclick=()=>absence(d,who);
+          row.append(item);
+        }
+        if(d.absent.length) row.append(node('small','已缺席 '+d.absent.join('、')));
+        content.append(row);
+      });
+    }
+  }
+  function slot(i) {
+    return '週'+'一二三四五'[i%5]+'第'+(Math.floor(i/5)+1)+'節 '+(state.grid[i]||'空堂');
+  }
+  function choose(i) {
+    if(busy) return;
+    if(picked===null){
+      if(!state.grid[i]) return;
+      picked=i;
+      content.querySelector('[data-slot="'+i+'"]').classList.add('picked');
+    } else swap(picked,i);
+  }
+  function swap(from,to) {
+    picked=null;
+    content.querySelector('.picked')?.classList.remove('picked');
+    if(busy||!state.grid[from]||state.grid[from]===state.grid[to]) return;
+    pending={kind:'調課',from,to};
+    confirmChange('本週調課',slot(from)+' ⇄ '+slot(to));
+  }
+  function enableDrag(grid) {
+    let drag,over;
+    grid.onpointerdown=e=>{
+      const cell=e.target.closest('button');
+      if(!cell||busy||!e.isPrimary||e.button!==0) return;
+      drag={cell,x:e.clientX,y:e.clientY};
+      cell.setPointerCapture(e.pointerId);
+    };
+    grid.onpointermove=e=>{
+      if(!drag||!e.isPrimary) return;
+      if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<9&&!drag.moved) return;
+      drag.moved=true;
+      drag.cell.classList.add('picked');
+      over?.classList.remove('over');
+      over=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');
+      over?.classList.add('over');
+    };
+    grid.onpointerup=grid.onpointercancel=e=>{
+      if(!drag||!e.isPrimary) return;
+      const {cell,moved}=drag;
+      drag=null;
+      over?.classList.remove('over');
+      if(!moved) return;
+      cell.classList.remove('picked');
+      cell.dataset.dragEnd=performance.now();
+      const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');
+      if(target && e.type==='pointerup') swap(+cell.dataset.slot,+target.dataset.slot);
+    };
+  }
+  function absence(day,who) {
+    if(!day.available.length) {el('planStatus').textContent='沒有其他可代班的人員，請先調整輪值表。';return;}
+    pending={date:day.date,who};
+    el('planTarget').replaceChildren(...day.available.map(x=>new Option(x,x)));
+    confirmChange(who+' 缺席',day.date+' 順延由 '+day.available[0]+' 遞補。若要指定代班，請選擇下方人員。');
+  }
+  function confirmChange(title,text) {
+    el('changeHeading').textContent=title;
+    el('changeText').textContent=text;
+    el('deferDuty').hidden=el('planTarget').hidden=!!pending.kind;
+    el('planSave').textContent=pending.kind?'確認調課':'指定代班';
+    confirmBox.showModal();
+  }
+  async function sync(change) {
+    if(busy||confirmBox.open) return;
+    busy=true;
+    el('planRefresh').disabled=true;
+    content.inert=true;
+    el('planStatus').textContent=change?'正在寫入試算表…':'讀取中…';
+    try{
+      const r=change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
+      if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
+      state=r;
+      render(change?change.kind+'已同步至試算表':'');
+    }catch(e){
+      state=null;
+      content.replaceChildren();
+      card(schedule,'點此重新讀取');
+      card(duty,'點此重新讀取');
+      el('planStatus').textContent=e.message+' 請按更新確認最新資料。';
+    }finally{
+      content.inert=false;
+      el('planRefresh').disabled=busy=false;
+    }
+  }
+  function open(which){
+    mode=which;
+    el('planHeading').textContent=mode==='week'?'本週課表':'值日輪值';
+    content.replaceChildren();
+    panel.showModal();
+    if(state) render();
+    else sync();
+  }
+  el('planSave').onclick=()=>{
+    confirmBox.close();
+    sync(pending.kind?pending:{...pending,kind:'代班',target:el('planTarget').value});
+  };
+  el('deferDuty').onclick=()=>{confirmBox.close();sync({...pending,kind:'順延'});};
+  el('planRefresh').onclick=()=>sync();
+  schedule.onclick=()=>open('week');
+  duty.onclick=()=>open('duty');
+  schedule.hidden=duty.hidden=false;
+  el('mainScreen').classList.add('planner-on');
+  sync();
+  setInterval(()=>{if(!document.hidden&&!panel.open&&el('mainScreen').classList.contains('home')) sync();},300000);
+}
+
 function initClassHome() {
+  initPlanner();
   function tick() {
     const now = new Date();
     if (todayStr !== formatDate(now)) {
