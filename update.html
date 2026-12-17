@@ -42,6 +42,11 @@ section{background:#eef8f6;padding:14px;border-radius:12px;margin-bottom:16px}se
 <li>從班級試算表開啟「擴充功能 → Apps Script → 專案設定」，複製指令碼 ID。新版也可以從試算表「班務大屏 → 部署後取得六碼與連結」開啟更新頁。</li>
 <li>Google 授權可管理該帳號的指令碼及部署。本頁只更新與六碼相符的班級。短效權杖僅在本頁使用，直接連線至 Google。</li>
 <li>此瀏覽器會記住指令碼 ID 及未完成的復原進度。請勿在共用大屏上操作。</li></ol></details>
+<details><summary>Google OAuth 授權資訊</summary>
+<p>大屏班務系統更新 · Web client ID</p><p id="publicClient" style="overflow-wrap:anywhere"></p>
+<p><b>script.projects</b> 讀取並備份原始碼，寫入新版程式及建立版本。</p>
+<p><b>script.deployments</b> 核對並更新原部署，驗證失敗時用於還原。</p>
+</details>
 <p role="status" aria-live="polite" id="status">正在回查班級…</p>
 <button id="run" disabled>授權並一鍵更新</button>
 </div>

@@ -42,6 +42,7 @@ async function init(){
   el('about').hidden=true;
   el('updatePanel').hidden=false;
   if(!/^[A-Z0-9]{6}$/.test(code)) throw Error('請從綁定後的教師端開啟更新頁面。');
+  el('publicClient').textContent=clientId;
   el('code').textContent=code;
   el('back').href='/?role=teacher&code='+code;
   release=await (await get('/release.json')).json();
