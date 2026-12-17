@@ -3903,7 +3903,7 @@ async function openReminders() {
         hideLoading();
         closeMissingModal();
         if (res.success) {
-          alert(`登記成功！新增 ${res.count} 位缺交記錄${voiceSource(res)}`);
+          alert(`登記成功！新增 ${res.count} 位缺交記錄`);
         } else {
           alert("登記失敗：" + res.error);
         }
@@ -3943,7 +3943,7 @@ async function openReminders() {
               });
               hideLoading(); closeMissingModal();
               if (res.success) {
-                alert(`登記成功！新增 ${res.count} 位缺交記錄`);
+                alert(`登記成功！新增 ${res.count} 位缺交記錄${voiceSource(res)}`);
               } else {
                 alert("分析失敗：" + res.error);
               }
