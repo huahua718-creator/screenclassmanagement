@@ -1025,6 +1025,37 @@
       box-shadow: 0 25px 60px rgba(0,0,0,0.6), 0 0 0 2px rgba(255,255,255,0.2);
     }
 
+    /* 班級首頁。隱藏畫布時保留原尺寸和筆跡。 */
+    #mainScreen { min-height:0; isolation:isolate }
+    #mainScreen.home .canvas-container, #mainScreen.home #draggableToolbar { visibility:hidden; transition:none }
+    #mainScreen:not(.home) #classHome { display:none }
+    #classHome {
+      position:absolute; inset:clamp(16px,3vw,52px); display:grid; gap:clamp(14px,2vw,36px);
+      grid-template-columns: 1.1fr 1fr; overflow:auto; color:#18324a;
+    }
+    .day-panel { display:flex; flex-direction:column; min-height:0; min-width:0;
+      border-radius:24px; background:white; border:1px solid #cbdbe6; overflow:hidden }
+    .day-clock { background:linear-gradient(120deg,#133651,#116961); color:white;
+      padding:clamp(18px,3vh,40px) 6%; display:flex; align-items:center; justify-content:space-between }
+    .day-clock time { font:bold clamp(48px,7vw,140px)/1 Arial; letter-spacing:-.04em }
+    #homeDay { font-size:clamp(18px,2vw,40px) }
+    .day-heading { display:flex; align-items:center; justify-content:space-between; margin:4% 6% 1% }
+    .day-heading h2 { font-size:clamp(24px,2.2vw,46px) }
+    .day-heading button { background:#e7f5f3; color:#086258; min-height:46px }
+    #homeTasks { overflow:auto; margin:0 6% 4%; font-size:clamp(20px,1.9vw,38px); line-height:1.5; overflow-wrap:anywhere }
+    #homeTasks p { padding:.65em 0; border-bottom:1px solid #dce8ed }
+    #homeTasks strong { font-size:.75em; color:#0a7168; margin-right:1em }
+    .home-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:clamp(10px,1.2vw,22px) }
+    .home-tools button { background:var(--tile); color:var(--ink); border:2px solid #ffffff88;
+      border-radius:22px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+      gap:1.4vh; font-size:clamp(21px,2vw,42px); padding:14px 5px }
+    .home-tools svg { width:clamp(34px,5vh,76px); height:auto; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+    .home-tools button:is(:hover,:focus-visible) { border-color:currentColor; filter:brightness(.97) }
+    .home-tools button:active { transform:scale(.97) }
+    #homeTimer { font-variant-numeric:tabular-nums }
+    @media(max-width:760px),(max-height:510px) {
+      #classHome { grid-template-columns:1fr; grid-template-rows:minmax(300px,1fr) auto }
+    }
   </style>
 </head>
 <body>
@@ -1148,8 +1179,29 @@
   </header>
 
   <!-- 大屏端畫面 -->
-  <main id="mainScreen" style="display:none;">
+  <main id="mainScreen" class="home" style="display:none;">
+    <section id="classHome" aria-label="班級首頁">
+      <section class="day-panel">
+        <div class="day-clock"><time id="homeTime"></time><span id="homeDay"></span></div>
+        <div class="day-heading">
+          <h2 id="homeTitle">今日任務</h2>
+          <button id="homeRefresh" onclick="refreshHomeTasks()">↻ 更新</button>
+        </div>
+        <div id="homeTasks" tabindex="0" aria-labelledby="homeTitle">正在讀取任務…</div>
+      </section>
+      <nav class="home-tools" aria-label="班級常用工具">
+        <button onclick="openReminders()" style="--tile:#dcf4eb;--ink:#096451"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4z M8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5"/></svg>班級提醒</button>
+        <button onclick="showWritingBoard(true)" style="--tile:#dbeafe;--ink:#194e99"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4M12 21h9"/></svg>寫字板</button>
+        <button onclick="openCountdownTool()" style="--tile:#fff0d9;--ink:#93430a"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M10 2h4m-2 0v4m0 4v4l3 2m3-8 2-2"/></svg><span id="homeTimer">倒數計時</span></button>
+        <button onclick="openStopwatchTool()" style="--tile:#e3edfa;--ink:#264e76"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l5-2"/></svg>碼表</button>
+        <button onclick="openSeating()" style="--tile:#e4f4fb;--ink:#155775"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7z"/></svg>班級座位表</button>
+        <button onclick="openLotteryTool()" style="--tile:#ede7ff;--ink:#573396"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16q1 0 1 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 1-2M8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1"/></svg>課堂抽籤</button>
+      </nav>
+    </section>
     <div class="canvas-toolbar-left" id="draggableToolbar">
+      <button class="btn-primary square-btn" onclick="showWritingBoard(false)" title="收起寫字板並保留筆跡">
+        <span>⌂</span><span>收起</span>
+      </button>
       <button id="penBtn" class="btn-primary square-btn" onclick="setMode('pen')">
         <span>✏️</span><span>畫筆</span>
       </button>
@@ -1539,8 +1591,8 @@
         <button class="btn-outline" style="padding: 14px 24px; font-size: 1.1rem; color: #334155; border: 2px solid #cbd5e1; border-radius: 16px;" onclick="resetTimer()">
           🔄 重設
         </button>
-        <button class="btn-outline" style="padding: 14px 18px; font-size: 1.1rem; color: #f59e0b; border: 2px solid #f59e0b; border-radius: 16px;" onclick="playTimerAlarm()" title="測試鐘聲音效">
-          🔔 試聽鐘聲
+        <button class="btn-outline" style="padding: 14px 18px; font-size: 1.1rem; color: #f59e0b; border: 2px solid #f59e0b; border-radius: 16px;" onclick="playTimerAlarm(true)" title="試聽木琴旋律">
+          ♫ 試聽旋律
         </button>
       </div>
 
@@ -2158,6 +2210,7 @@
         document.getElementById('mainScreen').style.display = 'flex';
         document.getElementById('headerBtns').style.display = 'flex';
         
+        initClassHome();
         initCanvas(); // ★ 關鍵修復：補上原本遺漏的畫布初始化呼叫
         updateDynamicTitles('screen');
         initDragMenus(); // 🟢 初始化大屏頂部長按拖曳與點擊選單
@@ -2757,6 +2810,56 @@ function closeSystemSettingsModal() {
 
     /* ================= 大屏畫板邏輯 (已修復白底與保留畫面) ================= */
 /* ================= 完整防錯修正後的畫板邏輯 ================= */
+function showWritingBoard(open) {
+  document.getElementById('mainScreen').classList.toggle('home', !open);
+  document.getElementById(open ? 'penBtn' : 'homeRefresh').focus({preventScroll:true});
+}
+
+function initClassHome() {
+  function tick() {
+    const now = new Date();
+    if (todayStr !== formatDate(now)) {
+      initDates();
+      refreshHomeTasks();
+    }
+    document.getElementById('homeTime').textContent = now.toTimeString().slice(0,5);
+    document.getElementById('homeDay').textContent = '星期' + '日一二三四五六'[now.getDay()];
+  }
+  tick();
+  setInterval(tick, 10000);
+  refreshHomeTasks();
+}
+
+let homeRequest = 0;
+async function refreshHomeTasks() {
+  const request = ++homeRequest;
+  const btn = document.getElementById('homeRefresh');
+  const list = document.getElementById('homeTasks');
+  btn.disabled = true;
+  btn.textContent = '更新中…';
+  try {
+    const tasks = await callGAS('getTodayTasks', { todayStr });
+    if (request !== homeRequest) return;
+    if (!Array.isArray(tasks)) throw Error();
+    list.replaceChildren();
+    if (!tasks.length) list.textContent = '今天還沒有安排任務';
+    for (const task of tasks) {
+      const row = document.createElement('p');
+      const tag = document.createElement('strong');
+      tag.textContent = task.type || '任務';
+      row.append(tag, String(task.range || ''));
+      list.append(row);
+    }
+  } catch {
+    if (request === homeRequest) list.textContent = '讀取失敗，請點「更新」重試。';
+  } finally {
+    if (request === homeRequest) {
+      btn.disabled = false;
+      btn.textContent = '↻ 更新';
+    }
+  }
+}
+
 function initCanvas() {
   const container = document.querySelector('.canvas-container');
   canvas = document.getElementById('paintCanvas');
@@ -2927,6 +3030,7 @@ async function submitHandwriting() {
     const message = await registerHandwriting(base64Image);
     hideLoading();
     localStorage.removeItem('unsentHandwriting');
+    refreshHomeTasks();
     alert(message);
 
     // ★ 已移除 clearCanvas()，手寫畫面將完整保留，方便學生分段登記與繼續書寫
@@ -3001,6 +3105,7 @@ async function submitHandwriting() {
           img.src = savedImage;
           img.onload = () => {
             const dpr = window.devicePixelRatio || 1;
+            showWritingBoard(true);
             ctx.drawImage(img, 0, 0, canvas.width / dpr, canvas.height / dpr);
           };
         }
@@ -4011,49 +4116,38 @@ function playVictoryFanfare() {
   } catch (err) {}
 }
 
-// 計時器倒數嗶嗶聲
-function playTimerBeep() {
-  try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    gain.gain.setValueAtTime(0.2, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.09);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.09);
-  } catch (err) {}
+// 木琴音色：短促敲擊、柔和基音與快速衰減的泛音
+function timerNote(ctx, at, hz, length, volume) {
+  for (const [ratio, level, decay] of [[1,1,1],[2,.24,.48],[4.01,.09,.2]]) {
+    const voice = ctx.createOscillator();
+    const envelope = ctx.createGain();
+    const end = at + length * decay;
+    voice.frequency.value = hz * ratio;
+    envelope.gain.setValueAtTime(0, at);
+    envelope.gain.linearRampToValueAtTime(volume * level, at + .008);
+    envelope.gain.exponentialRampToValueAtTime(.0001, end);
+    voice.connect(envelope).connect(ctx.destination);
+    voice.start(at);
+    voice.stop(end);
+  }
 }
 
-// 學校下課/時間到鐘聲 Ding-Dong
-function playTimerAlarm() {
-  try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const bellNotes = [
-      { f: 659.25, t: 0 },    // E5
-      { f: 523.25, t: 0.35 }, // C5
-      { f: 587.33, t: 0.7 },  // D5
-      { f: 392.00, t: 1.05 }  // G4
-    ];
-    bellNotes.forEach(b => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(b.f, now + b.t);
-      gain.gain.setValueAtTime(0.3, now + b.t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + b.t + 0.85);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + b.t);
-      osc.stop(now + b.t + 0.9);
-    });
-  } catch (err) {}
+function playTimerBeep() {
+  const ctx = getAudioContext();
+  if (ctx) timerNote(ctx, ctx.currentTime, [0,494,440,370][timerRemainingSeconds], .19, .12);
+}
+
+let previewUntil = 0;
+function playTimerAlarm(preview = false) {
+  const ctx = getAudioContext();
+  if (!ctx || (preview && (ctx.currentTime < previewUntil || (isTimerRunning && timerRemainingSeconds <= 5)))) return;
+  const start = ctx.currentTime + .02;
+  previewUntil = start + 2;
+  // 切分節奏，以低音和高音一起收尾
+  for (const [offset, hz, length] of [
+    [0,392,.45],[.16,494,.45],[.32,587,.55],[.62,494,.4],
+    [.78,659,.45],[1.03,392,.85],[1.03,784,.95]
+  ]) timerNote(ctx, start + offset, hz, length, .19);
 }
 
 // =========================================================================
@@ -4467,6 +4561,7 @@ function startTimer() {
     timerRemainingSeconds = timerTotalSeconds;
   }
   isTimerRunning = true;
+  updateHomeTimer();
   document.getElementById('btnTimerStart').innerText = "⏸ 暫停";
   document.getElementById('btnTimerStart').className = "btn-warning";
   document.getElementById('timerStatusHint').innerText = "計時中...";
@@ -4491,12 +4586,14 @@ function startTimer() {
 
 function pauseTimer() {
   isTimerRunning = false;
+  updateHomeTimer();
   if (timerInterval) {
     clearInterval(timerInterval);
     timerInterval = null;
   }
   const btn = document.getElementById('btnTimerStart');
   if (btn) {
+    if (timerRemainingSeconds > 0) document.getElementById("timerStatusHint").innerText = "已暫停";
     btn.innerText = "▶ 開始";
     btn.className = "btn-primary";
   }
@@ -4509,7 +4606,15 @@ function resetTimer() {
   updateTimerDisplay();
 }
 
+function updateHomeTimer() {
+  const m = Math.floor(timerRemainingSeconds / 60);
+  const s = String(timerRemainingSeconds % 60).padStart(2,'0');
+  document.getElementById('homeTimer').textContent = isTimerRunning ? '倒數 ' + m + ':' + s
+    : timerRemainingSeconds === 0 ? '時間到！' : '倒數計時';
+}
+
 function updateTimerDisplay() {
+  updateHomeTimer();
   const m = Math.floor(timerRemainingSeconds / 60);
   const s = timerRemainingSeconds % 60;
   const timeStr = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
