@@ -144,12 +144,25 @@
 </head>
 <body class="bg-slate-100 min-h-screen text-slate-800 flex flex-col font-sans select-none">
 
+  <dialog id="viewerDialog" class="rounded-2xl p-6 shadow-xl max-w-sm m-auto backdrop:bg-slate-900/60" onclose="document.getElementById('viewerPass').value=''">
+    <form onsubmit="unlockPhotos(event)">
+      <h2 class="text-xl font-bold text-indigo-800">解鎖座位表照片</h2>
+      <p class="my-3 text-sm">僅在此頁顯示 30 分鐘。離開教室前請按「鎖定照片」。首次解鎖會收回本班舊照片的公開連結權限。</p>
+      <label>教師班務通行碼<input required class="border p-2 rounded block w-full" type="password" autocomplete="off" maxlength="64" id="viewerPass" placeholder="班務權限 B2"></label>
+      <p role="status" id="viewerStatus" class="text-sm text-rose-700 my-2"></p>
+      <div class="flex justify-end gap-3">
+        <button type="button" onclick="this.closest('dialog').close()">取消</button>
+        <button id="viewerSubmit" class="bg-indigo-700 text-white p-2 rounded-lg">解鎖照片</button>
+      </div>
+    </form>
+  </dialog>
   <!-- 頂部導覽列 -->
   <header class="bg-indigo-700 text-white p-3.5 shadow-md flex flex-wrap justify-between items-center gap-2 no-print">
     <div class="flex items-center space-x-2.5">
       <h1 class="text-xl sm:text-2xl font-black tracking-wide" id="classTitle">智慧教室 - 座位表</h1>
       <span id="modeBadge" class="px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-bold bg-emerald-500 text-white">一般模式</span>
       
+      <button id="photoLock" class="bg-white text-indigo-800 rounded-full px-3 py-1 text-sm font-bold" onclick="if(viewer) lockPhotos(); else {document.getElementById('viewerStatus').textContent='';document.getElementById('viewerDialog').showModal()}">🔒 解鎖照片</button>
       <!-- 照片進度標籤 -->
       <button onclick="openPhotoModal()" id="photoBadgeBtn" class="bg-indigo-600/90 hover:bg-indigo-500 text-white px-3 py-1 rounded-full text-xs sm:text-sm font-bold transition flex items-center gap-1.5 border border-indigo-400 cursor-pointer shadow-sm" title="點擊開啟學生拍照配對面板">
         📷 照片：<span id="photoStatsText">0/0</span>
@@ -331,7 +344,7 @@
 
       <div class="p-2 text-sm bg-white">
         <label id="studentPassLabel">教師班務通行碼 <input id="studentPass" type="password" class="border rounded p-1" placeholder="班務權限 B2" autocomplete="off" maxlength="64"></label>
-        <p>自動辨識會將照片送交 Gemini 讀取紙牌。照片存入 Google Drive，知道連結者可檢視。請先取得同意。</p>
+        <p>自動辨識會將照片送交 Gemini 讀取紙牌。照片以私人權限存入 Google Drive。大屏需由教師解鎖。請先取得同意。</p>
       </div>
       <!-- 說明引導橫幅 -->
       <div class="bg-amber-50 border-b border-amber-200 p-3 sm:p-4 text-xs sm:text-sm text-amber-900 flex items-start gap-2.5 flex-shrink-0">
@@ -660,6 +673,7 @@
 
     function updateSystemModeUI() {
       const isDemo = isDemoMode();
+      document.getElementById('photoLock').hidden=isDemo;
       const demoElements = document.querySelectorAll('.demo-only');
       demoElements.forEach(el => {
         if (isDemo) {
@@ -744,6 +758,7 @@
       }
       const gasUrl = await lookupClassCode(code);
       if (gasUrl) {
+        lockPhotos();
         localStorage.setItem('GAS_WEB_APP_URL', gasUrl);
         localStorage.setItem('CLASS_CODE', code);
         alert(`🎉 成功直連班級【${code}】！座位表即將重新載入。`);
@@ -786,13 +801,118 @@
       localStorage.setItem(getStorageKey('AVATAR_STYLE_CONFIG'), JSON.stringify(cfg));
     }
 
+    // The display session and image bytes never enter the seating layout or storage.
+    let viewer=null, trustedPhotoUrl='';
+    function seatPhoto(student) {
+      return student && viewer && Date.now()<viewer.until ? viewer.images[Number(student.id)] : '';
+    }
+
+    function cleanLayout(value) {
+      return JSON.parse(JSON.stringify(value,(k,v)=>/^(photoUrl|photo|fileId|thumbnail|base64|pass|token)$/i.test(k) ||
+        (typeof v==='string' && /data:image\/|googleusercontent\.com|drive\.google\.com/i.test(v)) ? undefined : v));
+    }
+    function escapeLabel(s) {
+      return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
+    }
+
+    async function confirmPhotoBackend() {
+      const url=getGasUrl();
+      if(isDemoMode()) throw Error('體驗班請使用角色頭像。私人照片需先綁定正式班級。');
+      if(trustedPhotoUrl===url) return;
+      const code=localStorage.getItem('CLASS_CODE');
+      if(!code || await lookupClassCode(code)!==url || url!==getGasUrl()) throw Error('請先重新綁定班級六碼。');
+      const policy=await callBackend('photoPolicy');
+      if(!policy?.privatePhotos || url!==getGasUrl()) throw Error('請老師先更新班級 Code.gs 並重新部署，再使用私人照片。');
+      trustedPhotoUrl=url;
+    }
+
+    function lockPhotos() {
+      const old=viewer;
+      viewer=null;
+      if(old) {
+        clearTimeout(old.timer);
+        if(old.url===getGasUrl()) callBackend('lockStudentPhotos',{token:old.token});
+      }
+      document.getElementById('photoLock').textContent='🔒 解鎖照片';
+      document.getElementById('winnerAvatarBox')?.replaceChildren();
+      document.getElementById('studentPass').value='';
+      photoQueue.tasks=[];
+      renderQueueUI();
+      renderAll();
+    }
+
+    async function unlockPhotos(event) {
+      event.preventDefault();
+      const field=document.getElementById('viewerPass'), button=document.getElementById('viewerSubmit');
+      const pass=field.value.trim();
+      field.value='';
+      button.disabled=true;
+      const dialog=document.getElementById('viewerDialog'), msg=document.getElementById('viewerStatus');
+      msg.textContent='正在驗證班級及教師權限…';
+      try {
+        await confirmPhotoBackend();
+        if(!dialog.open || trustedPhotoUrl!==getGasUrl()) return;
+        const res=await callBackend('unlockStudentPhotos',{pass});
+        if(!res?.success || !res.token) throw Error(res?.error||'驗證失敗');
+        if(!dialog.open || trustedPhotoUrl!==getGasUrl()) return;
+        viewer={url:trustedPhotoUrl,token:res.token,images:{},known:{},until:Date.now()+1800000,timer:setTimeout(lockPhotos,1800000)};
+        dialog.close();
+        document.getElementById('photoLock').textContent='🔓 鎖定照片';
+        if(res.skipped) alert('部分舊照片無法自動處理，請檢查 Drive 共用權限及試算表照片欄。');
+        await pollPhotos();
+      } catch(e) { msg.textContent=e.message; }
+      finally { button.disabled=false; }
+    }
+
+    async function pollPhotos() {
+      const session=viewer;
+      if(!session || session.pending) return;
+      if(session.url!==getGasUrl() || Date.now()>=session.until) return lockPhotos();
+      session.pending=true;
+      try {
+        const result=await callBackend('getStudentPhotos',{token:session.token,known:session.known});
+        if(viewer!==session) return;
+        if(!result?.success || !result.versions || session.url!==getGasUrl() || Date.now()>=session.until) {
+          lockPhotos();
+          alert('照片已鎖定，請確認連線後重新解鎖。');
+          return;
+        }
+        let changed=false;
+        for(const id of Object.keys(session.known)) {
+          if(session.known[id]!==result.versions[id]) {
+            delete session.known[id]; delete session.images[id]; changed=true;
+          }
+        }
+        for(const [id,src] of Object.entries(result.photos)) {
+          if(!/^[1-9]\d?$/.test(id)||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(src)) continue;
+          session.images[id]=src;
+          session.known[id]=result.versions[id];
+          changed=true;
+        }
+        if(changed) {
+          renderAll();
+          Object.keys(result.photos).forEach(highlightSeatCell);
+        }
+        if(result.more && !result.unavailable) setTimeout(()=>{if(viewer===session) pollPhotos()},100);
+      } finally { session.pending=false; }
+    }
+
+    window.addEventListener('pagehide',lockPhotos);
+    window.addEventListener('storage',e=>{
+      if(!e.key || ['CLASS_CODE','GAS_WEB_APP_URL'].includes(e.key)) { trustedPhotoUrl=''; lockPhotos(); }
+    });
+    document.addEventListener('visibilitychange',()=>{
+      if(viewer && Date.now()>=viewer.until) lockPhotos();
+    });
+
     function getStudentAvatarInfo(student) {
       const cfg = getAvatarStyleConfig();
-      const hasRealPhoto = !!(student && student.photoUrl);
+      const realPhoto = seatPhoto(student);
+      const hasRealPhoto = !!realPhoto;
 
       // 1. 若有真實照片且非「全班一鍵變身卡」，優先使用真實照片
       if (hasRealPhoto && !cfg.overrideAll) {
-        return { type: 'real', url: student.photoUrl };
+        return { type: 'real', url: realPhoto };
       }
 
       // 2. 若風格非 'none'，依座號 (id) 產生固定種子，確保每位學生造型穩定唯一
@@ -804,7 +924,7 @@
       }
 
       // 3. 預設佔位
-      return hasRealPhoto ? { type: 'real', url: student.photoUrl } : null;
+      return hasRealPhoto ? { type: 'real', url: realPhoto } : null;
     }
 
     function openAvatarStyleModal() {
@@ -923,6 +1043,13 @@
       document.getElementById('colInput').value = state.cols;
 
       // 2. 優先嘗試讀取本地快取的座位狀態 (使用租戶隔離 key)
+      for(const name of ['SEATING_LAYOUT_STATE','CACHED_STUDENTS']) {
+        const key=getStorageKey(name), value=localStorage.getItem(key);
+        if(value) {
+          try { localStorage.setItem(key,JSON.stringify(cleanLayout(JSON.parse(value)))); }
+          catch(e) { localStorage.removeItem(key); }
+        }
+      }
       const cachedState = localStorage.getItem(getStorageKey('SEATING_LAYOUT_STATE'));
       if (cachedState) {
         try {
@@ -1085,7 +1212,7 @@
         const res = await callBackend('getStudentData');
         if (res && res.students && res.students.length > 0) {
           state.className = res.className || state.className;
-          state.allStudents = res.students;
+          state.allStudents = cleanLayout(res.students);
           localStorage.setItem(getStorageKey('CLASS_NAME'), state.className);
           localStorage.setItem(getStorageKey('CACHED_STUDENTS'), JSON.stringify(state.allStudents));
           document.getElementById('classTitle').innerText = `${state.className} - 座位表`;
@@ -1097,10 +1224,10 @@
           state.rows = savedState.rows || state.rows;
           state.cols = savedState.cols || state.cols;
           state.podiumTop = savedState.podiumTop !== undefined ? savedState.podiumTop : true;
-          state.grid = savedState.grid;
+          state.grid = cleanLayout(savedState.grid);
           document.getElementById('rowInput').value = state.rows;
           document.getElementById('colInput').value = state.cols;
-          mergePhotoUrlsIntoGrid();
+
         }
 
         // 🌟 關鍵校驗：驗證並清理網格上的幽靈學生 (舊快取殘留學生若不在最新名冊中，自動移出網格)
@@ -1148,22 +1275,6 @@
       if (dirty) {
         localStorage.setItem(getStorageKey('SEATING_LAYOUT_STATE'), JSON.stringify(state));
       }
-    }
-
-    function mergePhotoUrlsIntoGrid() {
-      const photoMap = {};
-      state.allStudents.forEach(s => {
-        if (s.photoUrl) photoMap[String(s.id)] = s.photoUrl;
-      });
-
-      state.grid.forEach(row => {
-        row.forEach(cell => {
-          if (cell.student) {
-            const sid = String(cell.student.id);
-            if (photoMap[sid]) cell.student.photoUrl = photoMap[sid];
-          }
-        });
-      });
     }
 
     function initEmptyGrid() {
@@ -1270,9 +1381,9 @@
         item.innerHTML = `
           <div class="flex items-center">
             ${photoThumb}
-            <span>${student.id}  ${student.name}</span>
+            <span>${escapeLabel(student.id)}  ${escapeLabel(student.name)}</span>
           </div>
-          <span class="text-xs ${isSelected ? 'text-indigo-200' : 'text-slate-400'}">${student.photoUrl ? '📷 已拍' : (avatarInfo ? '🎨 造型' : '未拍')}</span>
+          <span class="text-xs ${isSelected ? 'text-indigo-200' : 'text-slate-400'}">${seatPhoto(student) ? '📷 已拍' : (avatarInfo ? '🎨 造型' : '未拍')}</span>
         `;
 
         if (state.isEditMode) {
@@ -1328,21 +1439,20 @@
             const avatarInfo = getStudentAvatarInfo(cell.student);
             cellEl.innerHTML = `
               <div class="flex items-center justify-between w-full px-1">
-                <span class="text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-full print-id">${cell.student.id} 號</span>
+                <span class="text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-full print-id">${escapeLabel(cell.student.id)} 號</span>
                 <span class="text-[10px] font-semibold text-slate-400 print-coord">${r+1}-${c+1}</span>
               </div>
               <div class="relative my-auto flex flex-col items-center justify-center w-full">
                 ${avatarInfo ? `
-                  <img src="${avatarInfo.url}" alt="${cell.student.name}" 
+                  <img src="${avatarInfo.url}" alt="${escapeLabel(cell.student.name)}"
                        class="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 ${avatarInfo.type === 'real' ? 'border-indigo-400' : 'border-purple-400 bg-purple-50'} shadow-sm transition hover:scale-110 print-avatar"
-                       loading="lazy"
-                       onerror="this.onerror=null; this.src=''; this.parentElement.innerHTML='<div class=\\'w-10 h-10 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-400 text-base\\'>👤</div>';" />
+                       loading="lazy" />
                 ` : `
                   <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-base sm:text-lg text-slate-400" title="尚未拍照">
                     👤
                   </div>
                 `}
-                <span class="text-sm sm:text-base font-black tracking-wide text-slate-900 mt-0.5 print-name truncate max-w-[90px] text-center">${cell.student.name}</span>
+                <span class="text-sm sm:text-base font-black tracking-wide text-slate-900 mt-0.5 print-name truncate max-w-[90px] text-center">${escapeLabel(cell.student.name)}</span>
               </div>
             `;
           } else {
@@ -1365,8 +1475,8 @@
 
     function updatePhotoStatsBadge() {
       const total = state.allStudents.length;
-      const count = state.allStudents.filter(s => !!s.photoUrl).length;
-      const text = `${count}/${total}`;
+      const count = state.allStudents.filter(s => !!seatPhoto(s)).length;
+      const text = viewer ? `${count}/${total}` : '已鎖定';
       const badgeText = document.getElementById('photoStatsText');
       if (badgeText) badgeText.innerText = text;
       
@@ -1547,19 +1657,18 @@
         const avatarInfo = getStudentAvatarInfo(student);
         if (avatarInfo && avatarInfo.url) {
           avatarBox.innerHTML = `
-            <img src="${avatarInfo.url}" alt="${student.name}"
-                 class="w-28 h-28 rounded-full object-cover border-4 ${avatarInfo.type === 'real' ? 'border-amber-400' : 'border-purple-400 bg-purple-50'} shadow-lg"
-                 onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'w-28 h-28 rounded-full bg-amber-100 border-4 border-amber-400 flex items-center justify-center text-4xl font-black text-amber-600\\'>${student.name ? student.name.charAt(0) : '👤'}</div>';">
+            <img src="${avatarInfo.url}" alt="${escapeLabel(student.name)}"
+                 class="w-28 h-28 rounded-full object-cover border-4 ${avatarInfo.type === 'real' ? 'border-amber-400' : 'border-purple-400 bg-purple-50'} shadow-lg">
           `;
         } else {
           avatarBox.innerHTML = `
             <div class="w-28 h-28 rounded-full bg-amber-100 border-4 border-amber-400 flex items-center justify-center text-4xl font-black text-amber-600 shadow">
-              ${student.name ? student.name.charAt(0) : '👤'}
+              ${student.name ? escapeLabel(student.name.charAt(0)) : '👤'}
             </div>
           `;
         }
       }
-      document.getElementById('winnerId').innerText = `座號 ${student.id}`;
+      document.getElementById('winnerId').innerText = `座號 ${escapeLabel(student.id)}`;
       document.getElementById('winnerName').innerText = student.name;
       document.getElementById('winnerCoords').innerText = `位置：第 ${r + 1} 排 - 第 ${c + 1} 個座位`;
       document.getElementById('winnerModal').classList.remove('hidden');
@@ -1791,6 +1900,8 @@
     async function executeUploadAndRecognition(task) {
       const pass = isDemoMode() ? '' : document.getElementById('studentPass').value.trim();
       if(!isDemoMode() && !pass) throw Error('請輸入教師班務通行碼後重試');
+      await confirmPhotoBackend();
+      if(trustedPhotoUrl!==getGasUrl()) throw Error('班級已變更');
       const res = await callBackend('uploadStudentPhoto', {
         pass, classCode:localStorage.getItem('CLASS_CODE')||'',
         base64Image: task.base64,
@@ -1804,34 +1915,14 @@
         task.status = 'success';
         task.seatNumber = res.seatNumber;
         task.studentName = res.name;
-        task.photoUrl = res.photoUrl || task.thumbnail;
-        updateStudentLocalData(task.seatNumber, task.studentName, task.photoUrl);
+        task.base64='';
+        if(viewer) pollPhotos();
         return res;
       } else {
         task.status = 'failed';
         task.errorMessage = (res && res.error) ? res.error : '未能從白紙辨識出座號數字';
         throw new Error(task.errorMessage);
       }
-    }
-
-    function updateStudentLocalData(seatNo, name, photoUrl) {
-      let matched = state.allStudents.find(s => Number(s.id) === Number(seatNo));
-      if (matched) {
-        matched.photoUrl = photoUrl;
-        if (name) matched.name = name;
-      }
-
-      state.grid.forEach(row => {
-        row.forEach(cell => {
-          if (cell.student && Number(cell.student.id) === Number(seatNo)) {
-            cell.student.photoUrl = photoUrl;
-            if (name) cell.student.name = name;
-            highlightSeatCell(cell.student.id);
-          }
-        });
-      });
-
-      renderAll();
     }
 
     function renderQueueUI() {
@@ -1866,9 +1957,9 @@
         } else if (task.status === 'uploading') {
           badgeHtml = `<span class="bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 animate-pulse">🤖 上傳與 Gemini 辨識中...</span>`;
         } else if (task.status === 'success') {
-          badgeHtml = `<span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-xs font-black flex items-center gap-1">✅ 成功：【${task.seatNumber} 號】${task.studentName || ''}</span>`;
+          badgeHtml = `<span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-xs font-black flex items-center gap-1">✅ 成功：【${task.seatNumber} 號】${escapeLabel(task.studentName || '')}</span>`;
         } else if (task.status === 'failed') {
-          badgeHtml = `<span class="bg-rose-100 text-rose-700 px-2.5 py-1 rounded-full text-xs font-bold" title="${task.errorMessage}">❌ 辨識失敗：${task.errorMessage.substring(0, 25)}...</span>`;
+          badgeHtml = `<span class="bg-rose-100 text-rose-700 px-2.5 py-1 rounded-full text-xs font-bold" title="${escapeLabel(task.errorMessage)}">❌ 辨識失敗：${escapeLabel(task.errorMessage.substring(0, 25))}...</span>`;
           actionHtml = `
             <button onclick="openManualAssignModal('${task.id}')" class="bg-amber-500 hover:bg-amber-600 text-white font-black text-xs px-3 py-1.5 rounded-xl shadow-sm transition flex items-center gap-1">
               ✏️ 手動指定座號
@@ -1885,7 +1976,7 @@
                 <div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-lg text-slate-400 flex-shrink-0">📷</div>
               `}
               <div class="min-w-0">
-                <div class="font-bold text-sm text-slate-800 truncate">${task.name}</div>
+                <div class="font-bold text-sm text-slate-800 truncate">${escapeLabel(task.name)}</div>
                 <div class="text-[11px] text-slate-400 mt-0.5">${new Date(task.timestamp).toLocaleTimeString()} · 約 ${task.sizeKB || 0} KB</div>
               </div>
             </div>
@@ -1911,7 +2002,7 @@
       state.allStudents.forEach(s => {
         const option = document.createElement('option');
         option.value = s.id;
-        option.innerText = `${s.id} 號 ${s.name} ${s.photoUrl ? '(已有照片)' : '(尚未拍照)'}`;
+        option.innerText = `${s.id} 號 ${s.name} ${seatPhoto(s) ? '(已有照片)' : '(尚未拍照)'}`;
         select.appendChild(option);
       });
 
@@ -1970,45 +2061,17 @@
       }
     }
 
-    async function pollPhotos() {
-      const res = await callBackend('getStudentPhotos');
-      if (!res || !res.photos) return;
-      let hasNewPhoto = false;
-
-      for (const [seatNo, photoUrl] of Object.entries(res.photos)) {
-        if (!photoUrl) continue;
-
-        const student = state.allStudents.find(s => Number(s.id) === Number(seatNo));
-        if (student && student.photoUrl !== photoUrl) {
-          student.photoUrl = photoUrl;
-          hasNewPhoto = true;
-        }
-
-        state.grid.forEach(row => {
-          row.forEach(cell => {
-            if (cell.student && Number(cell.student.id) === Number(seatNo)) {
-              if (cell.student.photoUrl !== photoUrl) {
-                cell.student.photoUrl = photoUrl;
-                hasNewPhoto = true;
-                highlightSeatCell(cell.student.id);
-              }
-            }
-          });
-        });
-      }
-
-      if (hasNewPhoto) {
-        renderAll();
-      }
-    }
-
     function openPhotoModal() {
+      if(isDemoMode()) return alert('體驗班請使用角色頭像，私人照片需先綁定正式班級。');
       document.getElementById('studentPassLabel').hidden=isDemoMode();
       document.getElementById('photoModal').classList.remove('hidden');
       renderQueueUI();
     }
 
     function closePhotoModal() {
+      if(photoQueue.isProcessing || photoQueue.tasks.some(t=>['queued','compressing'].includes(t.status))) return alert('請稍候，照片正在處理。');
+      photoQueue.tasks=[];
+      renderQueueUI();
       document.getElementById('studentPass').value='';
       document.getElementById('photoModal').classList.add('hidden');
     }
@@ -2064,6 +2127,7 @@
     }
 
     async function saveGasUrlAndSync() {
+      lockPhotos();
       const inputVal = document.getElementById('gasUrlInput').value.trim();
       if (!inputVal) {
         localStorage.removeItem('GAS_WEB_APP_URL');

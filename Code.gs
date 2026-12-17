@@ -207,7 +207,7 @@ function doGet(e) {
                          .setMimeType(ContentService.MimeType.JSON);
   }
   if (action === 'getStudentPhotos') {
-    return ContentService.createTextOutput(JSON.stringify(getStudentPhotos()))
+    return ContentService.createTextOutput(JSON.stringify({success:false,locked:true}))
                          .setMimeType(ContentService.MimeType.JSON);
   }
   if (action === 'none') {
@@ -345,11 +345,13 @@ function doPost(e) {
       result = processHandwritingImage(data.base64Image, data.todayStr, data.fallbackAccessCode, data.classCode);
     } else if (action === 'getNextWeekReminders') {
       result = getNextWeekReminders(data);
+    } else if (action === 'photoPolicy') {
+      result={privatePhotos:true};
     } else if (action === 'uploadStudentPhoto') {
       classPlanner_(data);
-      result = uploadAndRecognizeStudentPhoto(data);
-    } else if (action === 'getStudentPhotos') {
-      result = getStudentPhotos();
+      result = uploadAndRecognizeStudentPhoto_(data);
+    } else if (['getStudentPhotos','unlockStudentPhotos','lockStudentPhotos'].includes(action)) {
+      result = photoSession_(data);
     } else if (action === 'searchLatestGeminiModel') {
       result = { success: true, model: searchLatestGeminiVisionModel(data.apiKey) };
     } else if (action === 'getStudentData') {
@@ -1298,14 +1300,12 @@ function getStudentData() {
     return { className: className, students: [] };
   }
 
-  const lastCol = Math.max(sheet.getLastColumn(), 5);
-  const values = sheet.getRange(3, 1, lastRow - 2, lastCol).getValues();
-  const photoMap = getStudentPhotoMap(ss);
+  const values = sheet.getRange(3, 1, lastRow - 2, 2).getValues();
+
   const students = values
     .filter(row => row[0] !== '' && row[1] !== '')
     .map(row => ({
       id: String(row[0]).trim(),
-      photoUrl: photoMap[String(row[0]).trim()] || ((row.length >= 5 && row[4]) ? String(row[4]).trim() : ''),
       name: String(row[1]).trim()
     }));
 
@@ -1315,7 +1315,7 @@ function getStudentData() {
 // 2. 儲存座位狀態至 DocumentProperties
 function saveSeatingState(stateJson) {
   try {
-    PropertiesService.getDocumentProperties().setProperty('SEATING_LAYOUT_STATE', JSON.stringify(stateJson));
+    PropertiesService.getDocumentProperties().setProperty('SEATING_LAYOUT_STATE', layoutJson_(stateJson));
     return { success: true };
   } catch (e) {
     return { success: false, error: e.toString() };
@@ -1326,7 +1326,7 @@ function saveSeatingState(stateJson) {
 function loadSeatingState() {
   try {
     const data = PropertiesService.getDocumentProperties().getProperty('SEATING_LAYOUT_STATE');
-    return data ? JSON.parse(data) : null;
+    return data ? JSON.parse(layoutJson_(JSON.parse(data))) : null;
   } catch (e) {
     return null;
   }
@@ -1417,60 +1417,113 @@ function searchLatestGeminiVisionModel(apiKey) {
   return defaultModel;
 }
 
-/**
- * 取得最新學生照片對照表 { [seatNo]: photoUrl }
- */
-function getStudentPhotos() {
+// Only this deployment's server-side registry can select Drive files.
+// Never accept a file ID, folder ID or URL from a viewer.
+function photoKey_(seat) { return 'privatePhoto.'+Number(seat); }
+
+function privatePhotoFile_(blob) {
+  const props=PropertiesService.getScriptProperties();
+  const lock=LockService.getScriptLock();
+  lock.waitLock(15000);
   try {
-    const ss = getClassSpreadsheet();
-    const photoMap = getStudentPhotoMap(ss);
-    return { success: true, photos: photoMap };
-  } catch (err) {
-    return { success: false, error: err.toString(), photos: {} };
-  }
+    let id=props.getProperty('privatePhotoFolder');
+    const folder=id ? DriveApp.getFolderById(id) : DriveApp.createFolder('大屏班務_私人座位照片');
+    if(folder.isTrashed() || folder.getSharingAccess()!==DriveApp.Access.PRIVATE ||
+       folder.getViewers().length || folder.getEditors().length) throw Error('請將照片資料夾改為僅限擁有者');
+    if(!id) props.setProperty('privatePhotoFolder',folder.getId());
+    const file=folder.createFile(blob);
+    file.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);
+    return file;
+  } finally { lock.releaseLock(); }
 }
 
-/**
- * 讀取 Seating_Photos 與 Students 分頁的照片對照表
- */
-function getStudentPhotoMap(ss) {
-  const photoMap = {};
-  if (!ss) ss = getClassSpreadsheet();
-  
-  // 1. 先讀取 Seating_Photos
-  const pSheet = ss.getSheetByName("Seating_Photos");
-  if (pSheet && pSheet.getLastRow() > 1) {
-    const pData = pSheet.getDataRange().getValues();
-    for (let r = 1; r < pData.length; r++) {
-      const seatNo = String(pData[r][0]).trim();
-      const url = String(pData[r][3] || "").trim();
-      if (seatNo && url) {
-        photoMap[seatNo] = url;
+// Upgrade only old system-generated photos referenced by this class.
+// Other Drive files, including links pasted by a user, must never be served.
+function migratePhotos_() {
+  const ss=getClassSpreadsheet(), props=PropertiesService.getScriptProperties();
+  const migrated=new Map();
+  let skipped=0;
+  for(const [name,start,col] of [['Seating_Photos',2,4],['Students',3,5]]) {
+    const sheet=ss.getSheetByName(name);
+    if(!sheet || sheet.getLastRow()<start) continue;
+    const rows=sheet.getRange(start,1,sheet.getLastRow()-start+1,col).getValues();
+    rows.forEach((row,i)=>{
+      const seat=Number(row[0]), url=String(row[col-1]||'').trim();
+      if(!url) return;
+      const match=/^https:\/\/lh3\.googleusercontent\.com\/d\/([\w-]{20,})$/.exec(url);
+      if(!match) {
+        if(!url.startsWith('https://drive.google.com/file/d/'+props.getProperty(photoKey_(seat))+'/')) skipped++;
+        return;
       }
-    }
+      try {
+        if(!Number.isInteger(seat)||seat<1||seat>99) throw Error();
+        const id=match[1];
+        if(!migrated.has(id)) {
+          const file=DriveApp.getFileById(id);
+          const parent=file.getParents();
+          if(file.isTrashed() || file.getMimeType()!=='image/jpeg' ||
+             file.getOwner().getEmail()!==DriveApp.getRootFolder().getOwner().getEmail() ||
+             !new RegExp('^student_'+String(seat).padStart(2,'0')+'_[0-9]{13}\\.jpg$').test(file.getName()) ||
+             !parent.hasNext() || parent.next().getName()!=='大屏班務_座位表照片') throw Error();
+          file.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);
+          if(file.getSharingAccess()!==DriveApp.Access.PRIVATE) throw Error();
+          migrated.set(id,seat);
+        }
+        if(migrated.get(id)!==seat) throw Error();
+        const key=photoKey_(seat);
+        if(!props.getProperty(key)) props.setProperty(key,id);
+        sheet.getRange(start+i,col).setValue('https://drive.google.com/file/d/'+id+'/view');
+      } catch(e) { skipped++; }
+    });
   }
+  return skipped;
+}
 
-  // 2. 輔助讀取 Students 分頁第 E 欄 (照片網址)
-  const sSheet = ss.getSheetByName("Students");
-  if (sSheet && sSheet.getLastRow() >= 3) {
-    const lastCol = Math.max(sSheet.getLastColumn(), 5);
-    const sData = sSheet.getRange(3, 1, sSheet.getLastRow() - 2, lastCol).getValues();
-    for (let r = 0; r < sData.length; r++) {
-      const seatNo = String(sData[r][0]).trim();
-      const url = sData[r].length >= 5 ? String(sData[r][4] || "").trim() : "";
-      if (seatNo && url && !photoMap[seatNo]) {
-        photoMap[seatNo] = url;
-      }
-    }
+function photoSession_(data) {
+  const cache=CacheService.getScriptCache();
+  if(data.action==='unlockStudentPhotos') {
+    classPlanner_(data);
+    const skipped=migratePhotos_();
+    const token=Utilities.getUuid()+Utilities.getUuid();
+    cache.put('view.'+token,'ok',1800);
+    return {success:true,token,skipped};
   }
+  const token=data.token;
+  if(typeof token!=='string'||!/^[a-f0-9-]{72}$/.test(token)||cache.get('view.'+token)!=='ok')
+    return {success:false,locked:true,error:'請由教師解鎖照片'};
+  if(data.action==='lockStudentPhotos') {
+    cache.remove('view.'+token);
+    return {success:true};
+  }
+  const props=PropertiesService.getScriptProperties().getProperties();
+  const photos={}, versions={};
+  let more=false, unavailable=false, count=0;
+  for(const key of Object.keys(props)) {
+    if(!/^privatePhoto\.[1-9]\d?$/.test(key)) continue;
+    const seat=key.split('.')[1], id=props[key];
+    const version=Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,id));
+    versions[seat]=version;
+    if(data.known?.[seat]===version) continue;
+    if(count++>=6) { more=true; continue; }
+    try {
+      const file=DriveApp.getFileById(id);
+      if(file.isTrashed() || file.getMimeType()!=='image/jpeg' || file.getSize()>2097152) throw Error();
+      photos[seat]='data:image/jpeg;base64,'+Utilities.base64Encode(file.getBlob().getBytes());
+    } catch(e) { unavailable=true; }
+  }
+  if(!cache.get('view.'+token)) return {success:false,locked:true};
+  return {success:true,photos,versions,more,unavailable};
+}
 
-  return photoMap;
+function layoutJson_(value) {
+  return JSON.stringify(value,(key,v)=>/^(photoUrl|photo|thumbnail|base64|fileId|pass|token)$/i.test(key) ||
+    (typeof v==='string' && /data:image\/|googleusercontent\.com|drive\.google\.com/i.test(v)) ? undefined : v);
 }
 
 /**
  * 接收手機/網頁傳送的圖片 Base64，呼叫 Gemini API，把圖片存入 Google Drive，並更新 Google Sheet
  */
-function uploadAndRecognizeStudentPhoto(data) {
+function uploadAndRecognizeStudentPhoto_(data) {
   try {
     const base64Image = data.base64Image || data.base64;
     if (!base64Image) {
@@ -1502,25 +1555,12 @@ function uploadAndRecognizeStudentPhoto(data) {
 
     // 2. 將照片存入 Google Drive
     const ss = getClassSpreadsheet();
-    let folder;
-    const folderName = "大屏班務_座位表照片";
-    const folders = DriveApp.getFoldersByName(folderName);
-    if (folders.hasNext()) {
-      folder = folders.next();
-    } else {
-      folder = DriveApp.createFolder(folderName);
-    }
-
+    migratePhotos_();
     const decodedBytes = Utilities.base64Decode(cleanBase64);
     const fileName = `student_${seatNo.padStart(2, '0')}_${Date.now()}.jpg`;
     const blob = Utilities.newBlob(decodedBytes, mimeType, fileName);
-    const file = folder.createFile(blob);
-    
-    // 設定共用權限為知道連結者可檢視
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    
-    // 轉換為直連網址格式
-    const photoUrl = `https://lh3.googleusercontent.com/d/${file.getId()}`;
+    const file=privatePhotoFile_(blob);
+    const photoUrl='https://drive.google.com/file/d/'+file.getId()+'/view';
 
     // 3. 取得學生姓名（若辨識未取得，比對 Students 分頁補齊）
     if (!studentName) {
@@ -1593,34 +1633,12 @@ function uploadAndRecognizeStudentPhoto(data) {
       }
     }
 
-    // 6. 更新儲存於 DocumentProperties 中的 SEATING_LAYOUT_STATE
-    try {
-      const saved = loadSeatingState();
-      if (saved && saved.grid) {
-        let updated = false;
-        saved.grid.forEach(row => {
-          row.forEach(cell => {
-            if (cell.student && Number(cell.student.id) === Number(seatNo)) {
-              cell.student.photoUrl = photoUrl;
-              if (studentName) cell.student.name = studentName;
-              updated = true;
-            }
-          });
-        });
-        if (updated) {
-          saveSeatingState(saved);
-        }
-      }
-    } catch (e) {
-      Logger.log("更新 SEATING_LAYOUT_STATE 失敗: " + e.toString());
-    }
-
+    PropertiesService.getScriptProperties().setProperty(photoKey_(seatNo),file.getId());
     return {
       success: true,
       seatNumber: seatNo,
       name: studentName,
-      photoUrl: photoUrl,
-      fileId: file.getId(),
+      privatePhoto: true,
       recognitionSource,
       modelUsed: modelUsed
     };
@@ -1730,6 +1748,7 @@ function classPlanner_(input, boundBook) {
       s.getRange('A1').setNote('單日只填起始日，連假可填含首尾的日期區間。例 2027-02-01');
     });
     const role=input.action==='getClassPlanner'?'':plannerAuthorize_(permissions,input);
+    if(input.action==='unlockStudentPhotos') return {success:true};
     if(teacherMedia_(input.action)) {
       if(input.action==='uploadStudentPhoto' && String(input.manualSeatNo||'').trim()) return {success:true};
       const cache=CacheService.getScriptCache();
@@ -1847,7 +1866,7 @@ function plannerAuthorize_(sheet,input) {
     throw Error('請輸入正確的班務通行碼');
   }
   cache.remove('plannerFails');
-  if ((teacherMedia_(input.action)||input.kind==='匯入課表') && role!=='教師') throw Error('僅限教師執行辨識或匯入整張課表');
+  if ((input.action==='unlockStudentPhotos'||teacherMedia_(input.action)||input.kind==='匯入課表') && role!=='教師') throw Error('僅限教師執行辨識、解鎖照片或匯入整張課表');
   return role;
 }
 function planSubject_(value) {

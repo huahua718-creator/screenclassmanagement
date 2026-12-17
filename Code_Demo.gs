@@ -374,7 +374,7 @@ function getStudentData(tenantId) {
   if (!sheet) return { className: className, students: [] };
 
   const rows = sheet.getDataRange().getValues();
-  const photoMap = getStudentPhotoMap(ss, tenantId);
+
   const students = [];
 
   for (let i = 1; i < rows.length; i++) {
@@ -385,7 +385,7 @@ function getStudentData(tenantId) {
         name: String(rows[i][2] || '').trim(),
         password: String(rows[i][3] || '1234').trim(),
         missing: String(rows[i][4] || '').trim(),
-        photoUrl: photoMap[seatNo] || String(rows[i][5] || '').trim()
+        photoUrl: ''
       });
     }
   }
@@ -779,7 +779,7 @@ function loadSeatingState(tenantId) {
     if (String(data[i][0]).trim() === tenantId) {
       const jsonStr = data[i][5];
       if (jsonStr) {
-        try { return JSON.parse(jsonStr); } catch (e) {}
+        try { return JSON.parse(jsonStr,(k,v)=>k==='photoUrl'?undefined:v); } catch (e) {}
       }
       break;
     }
@@ -793,7 +793,7 @@ function saveSeatingState(state, tenantId) {
   if (!tSheet) return { success: false, error: "查無 Demo_Tenants" };
 
   const data = tSheet.getDataRange().getValues();
-  const jsonStr = JSON.stringify(state);
+  const jsonStr = JSON.stringify(state,(k,v)=>k==='photoUrl'?undefined:v);
 
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === tenantId) {
@@ -804,79 +804,13 @@ function saveSeatingState(state, tenantId) {
   return { success: false, error: "查無此租戶" };
 }
 
-function getStudentPhotoMap(ss, tenantId) {
-  const map = {};
-  const sheet = ss.getSheetByName("Seating_Photos");
-  if (!sheet || sheet.getLastRow() <= 1) return map;
-  const data = sheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]).trim() === tenantId) {
-      const seatNo = String(data[i][1]).trim();
-      const url = String(data[i][4] || '').trim();
-      if (seatNo && url) map[seatNo] = url;
-    }
-  }
-  return map;
+// Shared demo tenants have no teacher-only photo permission.
+function getStudentPhotos() {
+  return {success:false,locked:true};
 }
 
-function getStudentPhotos(tenantId) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return { success: true, photos: getStudentPhotoMap(ss, tenantId) };
-}
-
-function uploadAndRecognizeStudentPhoto(data, tenantId) {
-  try {
-    const base64Image = data.base64Image || data.base64;
-    if (!base64Image) return { success: false, error: "未接收到照片！" };
-    const cleanBase64 = base64Image.replace(/^data:image\/(png|jpeg|jpg|webp);base64,/, "");
-    const mimeType = data.mimeType || "image/jpeg";
-    let seatNo = data.manualSeatNo ? String(data.manualSeatNo).trim() : null;
-    let studentName = data.manualName ? String(data.manualName).trim() : "";
-
-    if (!seatNo) {
-      const apiKey = getGeminiApiKey();
-      const modelUsed = getLatestFlashModelName(apiKey);
-      const prompt = `辨識白紙上的【座號】與【姓名】，純JSON：{"seat_number": 數字或 null, "name": "姓名"}`;
-      const payload = {
-        "contents": [{
-          "parts": [
-            { "text": prompt },
-            { "inline_data": { "mime_type": "image/jpeg", "data": cleanBase64 } }
-          ]
-        }]
-      };
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelUsed}:generateContent?key=${apiKey}`;
-      const response = UrlFetchApp.fetch(url, { "method": "post", "contentType": "application/json", "payload": JSON.stringify(payload), "muteHttpExceptions": true });
-      const resObj = JSON.parse(response.getContentText());
-      let rawText = resObj.candidates[0].content.parts[0].text.trim().replace(/```json/g, "").replace(/```/g, "").trim();
-      const parsed = JSON.parse(rawText);
-      if (parsed.seat_number) {
-        seatNo = String(parseInt(parsed.seat_number));
-        studentName = parsed.name || "";
-      } else {
-        return { success: false, error: "未能辨識座號數字，請手動指定。" };
-      }
-    }
-
-    // 存入 Google Drive
-    const folderName = "大屏班務_Demo照片";
-    let folder;
-    const folders = DriveApp.getFoldersByName(folderName);
-    folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
-    const blob = Utilities.newBlob(Utilities.base64Decode(cleanBase64), mimeType, `demo_${tenantId}_${seatNo}_${Date.now()}.jpg`);
-    const file = folder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    const photoUrl = `https://lh3.googleusercontent.com/d/${file.getId()}`;
-
-    // 更新 Seating_Photos
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const pSheet = ss.getSheetByName("Seating_Photos");
-    pSheet.appendRow([tenantId, seatNo, studentName, "", photoUrl, "已辨識", Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss")]);
-
-    return { success: true, seatNumber: seatNo, name: studentName, photoUrl: photoUrl };
-  } catch (e) {
-    return { success: false, error: e.toString() };
-  }
+function uploadAndRecognizeStudentPhoto() {
+  return {success:false,error:'體驗班請使用角色頭像，私人照片需先綁定正式班級。'};
 }
 
 function exportSeatingToSheet(exportData, tenantId) {

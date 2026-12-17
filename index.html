@@ -4684,7 +4684,7 @@ function loadDemoLotteryStudents() {
               lotteryStudentsPool.push({
                 id: String(cell.student.id || '').padStart(2, '0'),
                 name: cell.student.name,
-                photoUrl: cell.student.photoUrl || '',
+                photoUrl: '',
                 seatPos: `第 ${r + 1} 排 第 ${c + 1} 列`,
                 isDrawn: !!cell.isDrawn
               });
@@ -4706,7 +4706,7 @@ function loadDemoLotteryStudents() {
           lotteryStudentsPool = cachedArr.map(s => ({
             id: String(s.id || '').padStart(2, '0'),
             name: s.name,
-            photoUrl: s.photoUrl || '',
+            photoUrl: '',
             seatPos: '全班學生名冊',
             isDrawn: false
           }));
