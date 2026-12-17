@@ -12,10 +12,58 @@
 // 預備預設 Gemini API Key (可於 GAS「專案設定 ⚙️ ➔ 指令碼屬性」填入 GEMINI_API_KEY，或於試算表 Settings 分頁填入，以策安全不外洩)
 const DEFAULT_FALLBACK_API_KEY = "";
 
+// 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
+const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
+function onOpen(e) {
+  const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
+  if (!book || book.getId() === CLASS_TEMPLATE_ID_) return;
+  SpreadsheetApp.getUi().createMenu('班務大屏')
+    .addItem('部署後取得六碼與連結', 'showClassLinks')
+    .addItem('重新初始化班級', 'initializeClass')
+    .addToUi();
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SPREADSHEET_ID') !== book.getId() ||
+      props.getProperty('CLASS_READY') !== book.getId()) initializeClass();
+}
+
+function initializeClass() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  if (!book || book.getId() === CLASS_TEMPLATE_ID_) throw Error('請先建立並開啟自己的副本');
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('SPREADSHEET_ID', book.getId());
+  const active = book.getActiveSheet();
+  try {
+    classPlanner_({action:'getClassPlanner'}, book);
+    SpreadsheetApp.flush();
+    props.setProperty('CLASS_READY',book.getId());
+  } finally {
+    if (active) book.setActiveSheet(active);
+  }
+}
+
+function showClassLinks() {
+  const ui = SpreadsheetApp.getUi();
+  const url = ScriptApp.getService().getUrl();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url||'')) {
+    ui.alert('請先從「擴充功能 → Apps Script → 部署 → 新增部署作業」部署網頁應用程式，執行身分選「我」，存取權選「所有人」。');
+    return;
+  }
+  initializeClass();
+  const directory='https://script.google.com/macros/s/AKfycbx797RPiy0twAYZ4msbWMb0THXASuNFf8rgt9pfDKwS47yDKG8QRcBcaSu_VW0T-oo/exec';
+  const response = UrlFetchApp.fetch(directory,{method:'post',contentType:'application/json',
+    payload:JSON.stringify({action:'register',gasUrl:url}),muteHttpExceptions:true});
+  const result=JSON.parse(response.getContentText());
+  if(!result.success || !/^[A-Z0-9]{6}$/.test(result.code) || result.gasUrl!==url) throw Error('註冊失敗，請至大屏使用部署網址註冊');
+  const links=['screen','teacher','parent'].map((role,i)=>
+    '<p><a target="_blank" rel="noopener" href="https://screenclass.vercel.app/?role='+role+'&amp;code='+result.code+'">'+['開啟班級大屏','開啟教師手機端','開啟家長端'][i]+'</a></p>').join('');
+  ui.showModalDialog(HtmlService.createHtmlOutput('<h2>班級代碼 '+result.code+'</h2>'+links+
+    '<p>教師通行碼請見「班務權限」B2。請勿分享試算表或教師通行碼。</p>').setHeight(265),'班級已註冊');
+}
+
 function getClassSpreadsheet() {
   const spreadsheetId = (PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID") || "").trim();
   const ss = spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss) throw new Error("請在 Apps Script 指令碼屬性設定班級試算表的 SPREADSHEET_ID。");
+  if (!ss) throw new Error("請用電腦開啟試算表副本，在「班務大屏」選擇「重新初始化班級」。");
   return ss;
 }
 
@@ -54,12 +102,54 @@ function getGeminiApiKey(throwOnReadFailure) {
   return DEFAULT_FALLBACK_API_KEY;
 }
 
-function requestFallbackOcr_(image, date, task) {
-  const token = PropertiesService.getScriptProperties().getProperty("GEMINI_FALLBACK_TOKEN");
-  if (!token || !token.trim()) {
-    throw new Error("正式班級尚未設定 Gemini API 金鑰，也未啟用辨識備援。");
-  }
+// 私密值只留在個別班級的指令碼屬性，公開端點只提供雜湊供名錄回查。
+function classSecret_() {
+  const props=PropertiesService.getScriptProperties();
+  const id=props.getProperty('SPREADSHEET_ID');
+  if (!id || id===CLASS_TEMPLATE_ID_ || props.getProperty('GEMINI_FALLBACK_TOKEN')) return '';
+  const existing=props.getProperty('CLASS_OCR_SECRET');
+  if(existing) return existing;
+  const lock=LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    const secret=props.getProperty('CLASS_OCR_SECRET') || (Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'');
+    props.setProperty('CLASS_OCR_SECRET',secret);
+    return secret;
+  } finally { lock.releaseLock(); }
+}
 
+function classCredential_(classCode) {
+  const configured=PropertiesService.getScriptProperties().getProperty('GEMINI_FALLBACK_TOKEN');
+  if(configured && configured.trim()) return configured.trim();
+  if(typeof classCode!=='string' || !/^[A-Z0-9]{6}$/.test(classCode)) throw Error('請先以六碼連線至班級，再使用辨識備援。');
+  const secret=classSecret_();
+  if(!secret) throw Error('請先開啟自己的試算表副本完成班級初始化。');
+  return 'auto-'+classCode.toLowerCase()+'.'+secret;
+}
+
+function verifyHandwritingAccess_(code) {
+  const props=PropertiesService.getScriptProperties();
+  const accessHash=props.getProperty('GEMINI_FALLBACK_ACCESS_SHA256');
+  if (accessHash) {
+    if (!/^[a-f0-9]{64}$/.test(accessHash)||code.length<16||code.length>128) return false;
+    const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,code,Utilities.Charset.UTF_8);
+    let difference=0;
+    for(let i=0;i<hash.length;i++) difference|=(hash[i]&255)^parseInt(accessHash.slice(2*i,2*i+2),16);
+    return difference===0;
+  }
+  if (!code) return false;
+  const sheet=getClassSpreadsheet().getSheetByName('班務權限');
+  if (!sheet) throw Error('請先開啟試算表副本，確認已建立班務權限分頁。');
+  const lock=LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    return plannerAuthorize_(sheet,{pass:code})==='教師';
+  } catch(e) { return false; }
+  finally { lock.releaseLock(); }
+}
+
+function requestFallbackOcr_(image, date, task, classCode) {
+  const token=classCredential_(classCode);
   let response;
   try {
     response = UrlFetchApp.fetch("https://screenclass.vercel.app/api/gemini-handwriting", {
@@ -93,6 +183,12 @@ function doGet(e) {
   // 1. 處理前端 API 請求 (例如 ?action=getClassTitle)
   const action = (e && e.parameter) ? e.parameter.action : null;
   
+  if (action === 'classOcrProof') {
+    const secret=classSecret_();
+    const digest=secret ? Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,secret,Utilities.Charset.UTF_8)
+      .map(b=>(b&255).toString(16).padStart(2,'0')).join('') : '';
+    return ContentService.createTextOutput(JSON.stringify({digest})).setMimeType(ContentService.MimeType.JSON);
+  }
   if (action === 'getClassTitle' || action === 'getTeacherPin') {
     const className = getClassTitle();
     const teacherPin = getTeacherPin();
@@ -239,7 +335,7 @@ function doPost(e) {
       result = getStudentMissingItems(data.studentNo);
     } else if (action === 'recognizeSchedule') {
       classPlanner_(data);
-      result=recognizeSchedule_(data.image);
+      result=recognizeSchedule_(data.image,data.classCode);
     } else if (action === 'getClassPlanner' || action === 'changeClassPlanner') {
       result = classPlanner_(data);
     } else if (action === 'getTodayTasks' || action === 'getTodayReminders') {
@@ -247,7 +343,7 @@ function doPost(e) {
     } else if (action === 'submitMissingText') {
       result = saveNewMissingRecords(data.targetItem, data.studentNos, data.todayStr, "打字輸入");
     } else if (action === 'processHandwritingImage') {
-      result = processHandwritingImage(data.base64Image, data.todayStr, data.fallbackAccessCode);
+      result = processHandwritingImage(data.base64Image, data.todayStr, data.fallbackAccessCode, data.classCode);
     } else if (action === 'getNextWeekReminders') {
       result = getNextWeekReminders(data);
     } else if (action === 'uploadStudentPhoto') {
@@ -388,7 +484,7 @@ function validateStudentLogin(data) {
   return { success: false, message: "查無此座號！", error: "查無此座號！" };
 }
 // 2. 大屏手寫辨識 (僅保留一般提醒與缺交登記)
-function processHandwritingImage(base64Image, todayDateStr, fallbackAccessCode) {
+function processHandwritingImage(base64Image, todayDateStr, fallbackAccessCode, classCode) {
   const image = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(base64Image || "");
   const date = normalizeDateStr(todayDateStr) || normalizeDateStr(new Date());
   const nextDay = new Date(date + "T12:00:00+08:00");
@@ -446,24 +542,11 @@ function processHandwritingImage(base64Image, todayDateStr, fallbackAccessCode) 
       const parts = result.candidates?.[0]?.content?.parts || [];
       recognitionText = parts.filter(part => !part.thought && part.text).map(part => part.text).join("");
     } else {
-      const accessHash = PropertiesService.getScriptProperties().getProperty("GEMINI_FALLBACK_ACCESS_SHA256");
-      if (!accessHash || !/^[a-f0-9]{64}$/.test(accessHash)) {
-        throw new Error("正式班級尚未設定 Gemini API 金鑰，也未啟用手寫辨識備援。");
+      const code=typeof fallbackAccessCode==='string'?fallbackAccessCode.trim():'';
+      if (!verifyHandwritingAccess_(code)) {
+        return { success:false,errorCode:'FALLBACK_AUTH_REQUIRED',error:'請輸入教師班務通行碼或原備援通行碼。' };
       }
-      const code = typeof fallbackAccessCode === "string" ? fallbackAccessCode.trim() : "";
-      let difference = 0;
-      if (code.length < 16 || code.length > 128) {
-        difference = 1;
-      } else {
-        const hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, code, Utilities.Charset.UTF_8);
-        for (let i = 0; i < hash.length; i++) {
-          difference |= (hash[i] & 255) ^ parseInt(accessHash.slice(2 * i, 2 * i + 2), 16);
-        }
-      }
-      if (difference !== 0) {
-        return { success: false, errorCode: "FALLBACK_AUTH_REQUIRED", error: "請輸入班級的手寫辨識備援通行碼。" };
-      }
-      recognitionText = requestFallbackOcr_(imagePart, date);
+      recognitionText=requestFallbackOcr_(imagePart,date,undefined,classCode);
     }
     const rawText = String(recognitionText || "").replace(/```(?:json)?/gi, "").trim();
     if (!rawText) throw new Error("Gemini 無法辨識圖片中的手寫內容。");
@@ -1746,11 +1829,11 @@ function planDuties_(people, count, start, today, events, off=planCalendar_([]))
   return days;
 }
 
-function classPlanner_(input) {
+function classPlanner_(input, boundBook) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    const ss = getClassSpreadsheet();
+    const ss = boundBook || getClassSpreadsheet();
     const today = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
     const monday = planDate_(today,-planDay_(today));
     function tab(name,headers,setup) {
@@ -1925,14 +2008,14 @@ function scheduleResult_(text, recognitionSource) {
   throw Error('課表格式不完整，請重新拍攝');
 }
 
-function recognizeSchedule_(image) {
+function recognizeSchedule_(image,classCode) {
   const match=/^data:image\/jpeg;base64,([a-zA-Z0-9+/]+={0,2})$/.exec(image||'');
   if (!match||match[1].length>2800000) throw Error('請提供小於 2 MB 的課表照片');
   const key=getGeminiApiKey(true);
   if(!key) {
     // doPost 已驗證教師身分並保留課表配額。僅傳圖片及固定工作類型。
     const date=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
-    const text=requestFallbackOcr_({mime_type:'image/jpeg',data:match[1]},date,'schedule');
+    const text=requestFallbackOcr_({mime_type:'image/jpeg',data:match[1]},date,'schedule',classCode);
     return scheduleResult_(text,'vercel');
   }
   const payload={

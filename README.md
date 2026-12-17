@@ -46,17 +46,18 @@ flowchart LR
     Step2 --> Step3["3. 教室大屏輸入 6 碼<br/>✨ 終身直連您的班級！"]
 ```
 
-### 第一步：複製試算表範本並完成部屬
-1. 開啟 [試算表範本連結](https://docs.google.com/spreadsheets/d/1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU/copy)（或匯入專案中的 `班級事務系統_Google試算表範例.xlsx`），點擊「建立複本」。
-2. 在試算表上方選單點選 **「擴充功能」➔「Apps Script」**。
-3. 貼上最新的 [`Code.gs`](Code.gs)。在 Apps Script 的「專案設定」→「指令碼屬性」新增 `SPREADSHEET_ID`，填入班級試算表網址中 `/d/` 與下一個 `/` 之間的 ID。手寫辨識使用試算表 `Settings` 分頁中的 `GEMINI_API_KEY`，也可設定在 Apps Script 的指令碼屬性。
-4. 點擊 **「部署」→「新增部署作業」**，類型選 **「網頁應用程式」**，執行身分選 **「我」**，存取權限選 **「所有人 (Anyone)」**，按下部署並複製結尾為 `/exec` 的專屬網址。
+### 第一步　建立並部署班級
+1. 在電腦開啟[正式母範本](https://docs.google.com/spreadsheets/d/1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU/copy)建立副本。待「班務大屏」選單出現，程式會自行綁定副本、建立班務分頁與通行碼。若未出現請重新整理。Excel 參考檔不含程式。
+2. 點選「擴充功能 → Apps Script → 部署 → 新增部署作業」，選擇網頁應用程式、執行身分「我」、存取權「所有人」，依 Google 提示授權。
+3. 回到副本選「班務大屏 → 部署後取得六碼與連結」，或在大屏註冊部署網址。教師班務通行碼在「班務權限」B2。請勿分享副本或教師通行碼。
 
 已綁定六碼的班級更新時，在原 Apps Script 專案更新 `Code.gs` 並確認 `SPREADSHEET_ID` 後，選擇「部署」→「管理部署」→ 編輯現有網頁應用程式 →「新版本」→「部署」。原 `/exec` 網址與六碼班級代碼可繼續使用。
 
 #### 選用設定：手寫與課表辨識備援
 
-手寫與課表辨識優先使用班級 `Settings` 或指令碼屬性的 `GEMINI_API_KEY`。兩處都沒有設定時，已開通備援的班級可使用共用額度。手寫大屏會要求輸入另外發給該班的備援通行碼，並在這次開啟的頁面中記住它。
+手寫與課表辨識優先使用班級 `Settings` 或指令碼屬性的 `GEMINI_API_KEY`。兩處都沒有設定時，已開通備援的班級可使用共用額度。新版自動配發班級憑證，手寫與課表使用教師班務通行碼確認，原有手寫專用碼可繼續使用。語音及學生照片辨識仍需自備金鑰。
+
+**管理端**　預設保留核准制。新版班級在 GEMINI_FALLBACK_CLIENTS 加入 "auto-六碼小寫":true 即可，班級端不用再填屬性。GEMINI_AUTO_ENROLL=true 會開放所有通過中央名錄回查的部署（包括自行註冊的部署），如需停用個別班級將該鍵設為 false。回查只取獨立憑證的 SHA-256 摘要，暫存一小時。六碼本身不能當作備援憑證。備援僅限手寫及課表，沿用每班與全站配額。以下第 2、3 步僅供使用舊版手動憑證的班級。
 
 1. 在 `screenclass.vercel.app` 所屬的 Vercel 專案，為 Production 設定 `GEMINI_FALLBACK_API_KEY`（Secret）和 `GEMINI_FALLBACK_CLIENTS`。連接 Vercel Marketplace 的 Upstash Redis，使用自動注入的 `KV_REST_API_URL` 與 `KV_REST_API_TOKEN`。若採手動連接，則設定 `UPSTASH_REDIS_REST_URL` 與 `UPSTASH_REDIS_REST_TOKEN`（Secret）。Redis 使用可寫入的 REST 憑證，供各個函式執行個體共用計數。設定完成後重新部署。
 2. 為每班選一個以小寫英數起頭、只含小寫英數與連字號、最多 48 字元的識別字，產生一個 32 位元組的隨機值並以小寫十六進位表示。`GEMINI_FALLBACK_CLIENTS` 是 JSON 物件，鍵是班級識別字，值是對該十六進位**字串**做 SHA-256 得到的小寫十六進位摘要。新增班級時保留既有項目。班級 Apps Script 的 `GEMINI_FALLBACK_TOKEN` 依 `<識別字>.<隨機值>` 格式設定。

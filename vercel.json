@@ -1,5 +1,5 @@
 {
   "functions": {
-    "api/gemini-handwriting.mjs": { "maxDuration": 35 }
+    "api/gemini-handwriting.mjs": { "maxDuration": 55 }
   }
 }

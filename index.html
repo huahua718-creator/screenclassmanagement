@@ -1774,16 +1774,16 @@
         🌟 建立您的專屬班級系統（轉為永久正式版）
       </h3>
       <p style="font-size:0.88rem; color:#475569; line-height:1.6; margin-bottom:15px;">
-        目前您使用的是公共 <strong>7 天試用環境</strong>。轉為正式版後，資料將永久保存在您個人的 Google 雲端硬碟，享有個人獨立的 2 萬~10 萬次每日配額與專屬金鑰，完全免費且安全！
+        Google 試算表副本已內建班務程式。請使用電腦開啟，無須貼上程式或填寫試算表 ID。
       </p>
 
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; margin-bottom:15px;">
         <div style="font-weight:bold; color:#1e293b; margin-bottom:8px; font-size:0.95rem;">🚀 轉為正式版的設定步驟</div>
         <ol style="margin-left:20px; font-size:0.85rem; color:#334155; line-height:1.7;">
-          <li>點擊下方按鈕，在您自己的 Google 帳號<strong>「建立試算表副本」</strong>。</li>
-          <li>在試算表點選<strong>「擴充功能 ➔ Apps Script」</strong>，貼上 <a href="https://github.com/huahua718-design/screenclassmanagement/blob/main/Code.gs" target="_blank" rel="noopener noreferrer">GitHub 上最新版的 Code.gs</a>。</li>
-          <li>在 Apps Script 的<strong>「專案設定 ➔ 指令碼屬性」</strong>新增 <code>SPREADSHEET_ID</code>，填入副本網址中 <code>/d/</code> 後的試算表 ID。手寫辨識可在 <strong>Settings</strong> 分頁填寫 <code>GEMINI_API_KEY</code>。已開通備援的班級也可使用備援通行碼。</li>
-          <li>點擊右上角<strong>「部署 ➔ 新增部署作業 (網頁應用程式，誰可以存取：任何人)」</strong>，取得專屬 <code>/exec</code> 網址。</li>
+          <li>建立副本並開啟，等上方出現<strong>「班務大屏」</strong>選單。若未出現，請重新整理。系統會自動建立課表、輪值及班務權限等分頁。</li>
+          <li>選<strong>「擴充功能 → Apps Script → 部署 → 新增部署作業」</strong>，選網頁應用程式、執行身分「我」、存取權「所有人」，依 Google 提示授權。</li>
+          <li>回到副本，選<strong>「班務大屏 → 部署後取得六碼與連結」</strong>。也可將部署網址貼到下方註冊頁。</li>
+          <li>教師通行碼在「班務權限」B2，請妥善保管。已授權班級可用共用額度辨識手寫與課表，不必填 Gemini 金鑰。</li>
         </ol>
       </div>
 
@@ -1792,17 +1792,17 @@
           📋 前往 Google 試算表建立副本
         </a>
         <a href="班級事務系統_Google試算表範例.xlsx" download class="btn-outline" style="display:block; text-align:center; padding:10px; font-size:0.9rem; text-decoration:none; color:#475569; border:1px solid #cbd5e1;">
-          📥 或下載本機 Excel 範例檔 (.xlsx)
+          📥 下載 Excel 參考檔（不含程式）
         </a>
       </div>
 
       <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:12px; margin-bottom:15px; font-size:0.85rem; color:#065f46;">
-        💡 部署完成後，點擊下方「貼上我的 GAS 網址」，系統將<strong>自動切換為正式使用狀態，並自動隱藏所有試用與範本按鍵</strong>！
+        請只分享對應的班級連結，勿公開試算表、教師通行碼或金鑰。
       </div>
 
       <div style="display:flex; gap:10px;">
-        <button class="btn-success" style="flex:1; padding:10px;" onclick="closeCopyTemplateModal(); openSystemSettingsModal();">
-          ⚙️ 貼上我的 GAS 網址轉正
+        <button class="btn-success" style="flex:1; padding:10px;" onclick="closeCopyTemplateModal(); openClassCodeModal(); switchClassCodeTab('register');">
+          使用部署網址註冊六碼
         </button>
         <button class="btn-outline" style="padding:10px 18px; color:#475569; border:1px solid #cbd5e1;" onclick="closeCopyTemplateModal()">
           關閉
@@ -2050,7 +2050,7 @@
 
   <dialog id="handwritingFallbackDialog" class="modal-box" aria-labelledby="handwritingFallbackLabel">
     <form method="dialog">
-      <label id="handwritingFallbackLabel" for="handwritingFallbackInput">手寫辨識備援通行碼</label>
+      <label id="handwritingFallbackLabel" for="handwritingFallbackInput">教師班務通行碼（班務權限 B2）或舊版備援碼</label>
       <input id="handwritingFallbackInput" type="password" autocomplete="off" maxlength="128" required autofocus>
       <div class="dialog-actions">
         <button type="button" class="btn-outline" style="color:#334155;" onclick="this.closest('dialog').close()">取消</button>
@@ -2241,6 +2241,9 @@
         const bodyPayload = isDemo
           ? { action, tenantId: getDemoTenantId(), ...payload }
           : { action, ...payload };
+        if (!isDemo && ['processHandwritingImage','recognizeSchedule'].includes(action)) {
+          bodyPayload.classCode = localStorage.getItem('CLASS_CODE') || '';
+        }
 
         const response = await fetch(GAS_WEB_APP_URL, {
           method: 'POST',
@@ -2498,6 +2501,7 @@
           updateClassCodeUI();
           updateSystemModeUI();
           alert(`🎉 註冊成功！您的專屬 6 碼班級代碼為：【${issuedCode}】！\n已自動為本裝置綁定，教室大屏或發給家長時只需此 6 碼！`);
+          location.reload();
         } else {
           alert("❌ 註冊失敗：" + (res && res.error ? res.error : "未知錯誤，請檢查中央名錄 GAS 部署狀態。"));
         }
@@ -3367,7 +3371,7 @@ async function registerHandwriting(base64Image) {
     const code = await requestHandwritingFallbackAccess();
     if (!code) throw new Error('尚未輸入手寫辨識備援通行碼。');
     result = await callGAS('processHandwritingImage', { ...payload, fallbackAccessCode: code });
-    if (result?.errorCode !== 'FALLBACK_AUTH_REQUIRED') handwritingFallbackAccessCode = code;
+    // 不在共用大屏保留具管理權限的教師通行碼。
   }
   if (result?.success === false) {
     throw new Error(result.error || result.message || '後端未能儲存手寫內容。');

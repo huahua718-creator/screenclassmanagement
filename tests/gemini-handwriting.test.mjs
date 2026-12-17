@@ -228,3 +228,66 @@ test('schedule OCR only falls back for a missing class key and validates the gri
   assert.throws(run,/settings unavailable/);
   assert.equal(requests.length,4);
 });
+
+test('new copies use an independent credential, and only teachers can authorize handwriting',()=>{
+  const state={SPREADSHEET_ID:'copy'};
+  const props={getProperty:k=>state[k],setProperty:(k,v)=>{state[k]=v;}};
+  const context=vm.createContext({
+    PropertiesService:{getScriptProperties:()=>props},
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>({getRange:()=>({getDisplayValues:()=>[['teacher-test'],['officer-test']]})})})},
+    Utilities:{getUuid:()=>secret.slice(0,32)},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+    CacheService:{getScriptCache:()=>({get(){},put(){},remove(){}})}
+  });
+  vm.runInContext(readFileSync(new URL('../Code.gs',import.meta.url),'utf8'),context);
+  assert.equal(context.classCredential_('ABC987'),'auto-abc987.'+secret);
+  assert.equal(context.verifyHandwritingAccess_('officer-test'),false);
+  assert.equal(context.verifyHandwritingAccess_('teacher-test'),true);
+  assert.throws(()=>context.classCredential_(''));
+  state.GEMINI_FALLBACK_TOKEN='legacy';
+  assert.equal(context.classCredential_('ABC987'),'legacy');
+  assert.equal(context.classSecret_(),'');
+});
+
+test('enrollment verifies the exact registered deployment, token and shared quota',async t=>{
+  const env={GEMINI_FALLBACK_CLIENTS:'{}',GEMINI_FALLBACK_API_KEY:'server',
+    KV_REST_API_URL:'https://example.test/cache',KV_REST_API_TOKEN:'redis'};
+  t.mock.property(process,'env',env);
+  const endpoint='https://script.google.com/macros/s/'+'a'.repeat(60)+'/exec';
+  let registered=endpoint,relay=0,quota=0,lookups=0;
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(url===env.KV_REST_API_URL){
+      const [command,,keys]=JSON.parse(opts.body);
+      if(command==='EVAL'&&keys===4)quota++;
+      return Response.json({result:command==='GET'?null:keys===1?1:0});
+    }
+    if(url.includes('googleapis.com')){relay++;return Response.json(geminiResult);}
+    assert.equal(opts.headers,undefined);
+    assert.equal(opts.body,undefined);
+    if(url.endsWith('action=lookup&code=ABC987')){
+      lookups++;
+      return Response.json({success:true,code:'ABC987',gasUrl:registered});
+    }
+    assert.equal(url,endpoint+'?action=classOcrProof');
+    return Response.json({digest:digest(secret).toString('hex')});
+  });
+  const send=(token=secret)=>route.fetch(new Request('https://example.test/api',{
+    method:'POST',body:JSON.stringify(image),headers:{Authorization:'Bearer auto-abc987.'+token}
+  }));
+  assert.equal((await send()).status,401);
+  assert.equal(lookups,0);
+  env.GEMINI_FALLBACK_CLIENTS='{"auto-abc987":true}';
+  assert.equal((await send('b'.repeat(64))).status,401);
+  registered='https://example.test/?url='+endpoint;
+  assert.equal((await send()).status,401);
+  assert.equal(relay,0);
+  registered=endpoint;
+  assert.equal((await send()).status,200);
+  env.GEMINI_FALLBACK_CLIENTS='{}';
+  env.GEMINI_AUTO_ENROLL='true';
+  assert.equal((await send()).status,200);
+  env.GEMINI_FALLBACK_CLIENTS='{"auto-abc987":false}';
+  assert.equal((await send()).status,401);
+  assert.equal(relay,2);
+  assert.equal(quota,2);
+});

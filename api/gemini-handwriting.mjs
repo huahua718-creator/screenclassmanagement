@@ -124,6 +124,49 @@ async function retryAfter(clientId, redisUrl, redisToken) {
   return result;
 }
 
+// Auto-issued credentials are checked against the registered Apps Script, never a caller-supplied URL.
+// The public proof contains only the digest. Never forward the image, secret or teacher code.
+const directory = 'https://script.google.com/macros/s/AKfycbx797RPiy0twAYZ4msbWMb0THXASuNFf8rgt9pfDKwS47yDKG8QRcBcaSu_VW0T-oo/exec';
+async function googleJson(url) {
+  const signal = AbortSignal.timeout(9000);
+  let response = await fetch(url, { redirect: 'manual', signal });
+  if (response.status === 302 || response.status === 303) {
+    const target = new URL(response.headers.get('location'));
+    if (target.origin !== 'https://script.googleusercontent.com' || target.username || target.password ||
+        target.pathname !== '/macros/echo') throw Error('Unexpected Google redirect');
+    response = await fetch(target.href, { redirect: 'error', signal });
+  }
+  if (!response.ok) throw Error('Google lookup failed');
+  return response.json();
+}
+
+async function registeredDigest(code, redisUrl, redisToken) {
+  const cacheKey = 'class-proof:' + code;
+  async function redis(command) {
+    const response = await fetch(redisUrl, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + redisToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify(command), redirect: 'error', signal: AbortSignal.timeout(4000)
+    });
+    const body = await response.json();
+    if (!response.ok || body.error) throw Error('Cache unavailable');
+    return body.result;
+  }
+  const cached = await redis(['GET', cacheKey]);
+  if (cached) return cached;
+  // Bound directory traffic even if callers submit random six-character codes.
+  const attempts = await redis(['EVAL',
+    "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n",
+    1, 'class-proof:attempts']);
+  if (!Number.isSafeInteger(attempts) || attempts > 30) throw Error('Lookup limit');
+  const entry = await googleJson(directory + '?action=lookup&code=' + code);
+  if (!entry?.success || entry.code !== code || typeof entry.gasUrl !== 'string' ||
+      !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,180}\/exec$/.test(entry.gasUrl)) return null;
+  const proof = await googleJson(entry.gasUrl + '?action=classOcrProof');
+  if (typeof proof?.digest !== 'string' || !/^[a-f0-9]{64}$/.test(proof.digest)) return null;
+  await redis(['SET', cacheKey, proof.digest, 'EX', 3600]);
+  return proof.digest;
+}
+
 export default {
   async fetch(request) {
     if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, { Allow: 'POST' });
@@ -146,7 +189,16 @@ export default {
     } catch {
       return reply(503, { error: 'backup_unavailable' });
     }
-    const hash = clients && Object.hasOwn(clients, clientId) ? clients[clientId] : null;
+    let hash = clients && Object.hasOwn(clients, clientId) ? clients[clientId] : null;
+    const automatic = /^auto-([a-z0-9]{6})$/.exec(clientId);
+    if (automatic && (hash === true || (hash === null && process.env.GEMINI_AUTO_ENROLL === 'true'))) {
+      if (!redisUrl || !redisToken) return reply(503, { error: 'backup_unavailable' });
+      try {
+        hash = await registeredDigest(automatic[1].toUpperCase(), redisUrl, redisToken);
+      } catch {
+        return reply(503, { error: 'class_check_unavailable' });
+      }
+    }
     if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) ||
         !timingSafeEqual(createHash('sha256').update(secret).digest(), Buffer.from(hash, 'hex'))) {
       return reply(401, { error: 'unauthorized' });
