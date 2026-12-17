@@ -2214,7 +2214,6 @@
         initCanvas(); // ★ 關鍵修復：補上原本遺漏的畫布初始化呼叫
         updateDynamicTitles('screen');
         initDragMenus(); // 🟢 初始化大屏頂部長按拖曳與點擊選單
-        loadLotteryStudents(); // 🟢 預載座位表學生名單至抽籤池
       }
     };
 
@@ -4168,10 +4167,74 @@ function closeLotteryTool() {
 }
 
 // 讀取座位表分頁學生資訊
-function loadLotteryStudents() {
+let lotteryLoading = false;
+async function loadLotteryStudents() {
+  if (lotteryLoading || isSlotSpinning) return;
+  if (isDemoMode()) return loadDemoLotteryStudents();
+
+  // 正式班以當前試算表為準，僅用相符的座位資料補充位置。
+  lotteryLoading = true;
+  lotteryStudentsPool = [];
+  updateLotteryCounts();
+  const spin = document.getElementById('btnSpinLottery');
+  const tag = document.getElementById('lotteryClassTag');
+  const label = document.getElementById('slotName');
+  const hint = document.getElementById('slotSeatPos');
+  spin.disabled = true;
+  tag.textContent = '班級名冊';
+  document.getElementById('slotSeatBadge').textContent = '';
+  document.getElementById('slotAvatarImg').style.display = 'none';
+  const placeholder = document.getElementById('slotAvatarPlaceholder');
+  placeholder.style.display = 'flex';
+  placeholder.textContent = '?';
+  label.textContent = '讀取中…';
+  hint.textContent = '';
+  try {
+    const roster = await callGAS('getStudentData');
+    if (!Array.isArray(roster?.students)) throw Error();
+    tag.textContent = roster.className || '班級名冊';
+    if (!roster.students.length) {
+      label.textContent = '尚無學生';
+      hint.textContent = '請先在 Students 分頁填寫座號與姓名';
+      return;
+    }
+    const seats = new Map();
+    try {
+      const state = JSON.parse(localStorage.getItem('SEATING_LAYOUT_STATE'));
+      if (state?.className === roster.className) {
+        state.grid.forEach((row,r) => row.forEach((cell,c) => {
+          if (cell?.student && !cell.isAisle) {
+            seats.set(String(cell.student.id).padStart(2,'0'), {cell,r,c});
+          }
+        }));
+      }
+    } catch { seats.clear(); }
+    lotteryStudentsPool = roster.students.map(student => {
+      const id = String(student.id).padStart(2,'0');
+      const seat = seats.get(id);
+      let seatPos = '全班學生名冊';
+      if (seat && seat.cell.student.name === student.name) {
+        seatPos = '第 ' + (seat.r+1) + ' 排 第 ' + (seat.c+1) + ' 列';
+        if (seat.cell.isDrawn) lotteryDrawnSet.add(id);
+      }
+      return {...student, id, seatPos};
+    });
+    renderSlotCard(lotteryStudentsPool[0]);
+  } catch {
+    lotteryStudentsPool = [];
+    label.textContent = '名冊讀取失敗';
+    hint.textContent = '請關閉後重新開啟抽籤';
+  } finally {
+    updateLotteryCounts();
+    spin.disabled = !lotteryStudentsPool.length;
+    lotteryLoading = false;
+  }
+}
+
+function loadDemoLotteryStudents() {
   try {
     lotteryStudentsPool = [];
-    const className = localStorage.getItem('CLASS_NAME') || '七年三班';
+    const className = localStorage.getItem(getStorageKey('CLASS_NAME')) || '七年三班';
     const tagEl = document.getElementById('lotteryClassTag');
     if (tagEl) tagEl.innerText = className;
 
@@ -4202,7 +4265,7 @@ function loadLotteryStudents() {
 
     // 2. 次要：若未排座，從 CACHED_STUDENTS 讀取
     if (lotteryStudentsPool.length === 0) {
-      const cachedStr = localStorage.getItem('CACHED_STUDENTS');
+      const cachedStr = localStorage.getItem(getStorageKey('CACHED_STUDENTS'));
       if (cachedStr) {
         const cachedArr = JSON.parse(cachedStr);
         if (Array.isArray(cachedArr) && cachedArr.length > 0) {
@@ -4314,7 +4377,7 @@ function renderSlotCard(student) {
 
 // 實體拉桿拉動
 function pullLotteryLever() {
-  if (isSlotSpinning) return;
+  if (!lotteryStudentsPool.length || isSlotSpinning) return;
 
   const lever = document.getElementById('slotLeverShaft');
   if (lever) {
@@ -4413,6 +4476,7 @@ function syncDrawnStateToSeating(studentId) {
 }
 
 function resetLotteryPool() {
+  if (!lotteryStudentsPool.length) return;
   lotteryDrawnSet.clear();
   try {
     const savedStateStr = localStorage.getItem(getStorageKey('SEATING_LAYOUT_STATE'));
