@@ -6,7 +6,6 @@ const el=name=>document.getElementById(name);
 const [code,scriptId]=location.hash.slice(1).split('/');
 const button=el('run'),field=el('project');
 let url,release,busy=false;
-const audit=location.search==='?verify';
 function report(text,error=false){
   el('status').textContent=text;
   el('status').classList.toggle('error',error);
@@ -27,19 +26,13 @@ function authorize(){
       },
       error_callback:()=>reject(Error('Google 授權未完成，請允許彈出視窗後再試。'))
     });
-    if(audit) auth.requestAccessToken({prompt:'consent select_account'});
-    else auth.requestAccessToken();
+    auth.requestAccessToken();
   });
 }
 function pending(){
   return !!url && !!localStorage.getItem('class-update:'+field.value.trim()+':'+url.split('/').at(-2));
 }
 function refresh(){
-  if(audit){
-    button.textContent='重新授權並核對版本（唯讀）';
-    button.disabled=busy || !release || !url;
-    return;
-  }
   const recover=pending();
   button.textContent=recover?'授權並還原未完成的更新':'授權並一鍵更新';
   button.disabled=busy || !release || !url;
@@ -58,8 +51,7 @@ async function init(){
   field.value=scriptId || localStorage.getItem('project:'+url) || '';
   const v=await status(url).catch(()=>null);
   el('current').textContent=v?.version || '舊版或待確認';
-  if(audit) report('僅核對原專案及部署版本，不會寫入或重新部署。');
-  else if(pending()) report('發現未完成的更新，請先還原。',true);
+  if(pending()) report('發現未完成的更新，請先還原。',true);
   else if(v?.ready && v.version===release.version){
     report('目前已是最新版本。');
     button.hidden=true;
@@ -77,22 +69,6 @@ button.onclick=async()=>{
   try{
     report('請選擇原本部署此班級的 Google 帳號');
     const api=googleApi(id,await authorize());
-    if(audit){
-      report('正在核對原班級、專案與部署版本');
-      if(await resolveClass(code)!==url) throw Error('班級綁定已變更。');
-      const deployment=url.split('/').at(-2);
-      const project=await api('');
-      const d=await api('/deployments/'+deployment);
-      const n=d.deploymentConfig?.versionNumber;
-      if(project.scriptId!==id || d.deploymentId!==deployment || !Number.isInteger(n) || n<1 ||
-         !d.entryPoints?.some(e=>e.webApp?.url===url)) throw Error('專案或部署不符。');
-      const content=await api('/content?versionNumber='+n);
-      const scripts=content.files.filter(f=>f.type==='SERVER_JS');
-      const {digest}=await import('./update-core.mjs');
-      if(scripts.length!==1 || await digest(scripts[0].source)!==release.sha256) throw Error('部署與最新版不符。');
-      report('已核對原部署第 '+n+' 版及正式版程式，未修改任何資料。');
-      return;
-    }
     const task=async()=>{
       if(await resolveClass(code)!==url) throw Error('班級綁定已變更，請重新檢查。');
       const source=await (await get('/Code.gs')).text();
