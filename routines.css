@@ -1,0 +1,26 @@
+#routineHome {flex:none; margin:0 6%; font-size:clamp(16px,1.32vw,29px)}
+#livePeriod {display:grid; width:100%; grid-template-columns:minmax(0,1fr) auto; gap:5px 12px; align-items:center; padding:12px 0; color:#134461; background:transparent; text-align:left; font-size:1.24em}
+#periodLeft {font-variant-numeric:tabular-nums; color:#09685f; white-space:nowrap}
+#nextLesson,#workHint,.routineRow small {display:block; font-size:.82em; color:#506477; font-weight:500; grid-column:1/-1}
+#nextLesson:empty,#workHint:empty {display:none}
+#workTabs {display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+#workTabs button {min-height:48px; font-size:inherit; background:#eaf2f7; color:#234466; border-radius:12px; padding:6px; font-weight:700}
+#workTabs .suggested {background:#09645b; color:white}
+#workHint {padding-top:6px}
+#routineHome:not([hidden]) + .day-heading {margin-top:2%}
+#routinePanel header,#workAuth header {position:static; width:auto; height:auto}
+.routineRow {display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:14px; border-bottom:1px solid #cadce4}
+.routineRow span {flex:1 1 180px; font-weight:bold}
+.routineRow.active {background:#d6f4ea; border-radius:12px}
+#routineHome,.routineRow {overflow-wrap:anywhere}
+#workAuth {max-width:480px}
+#workPass {width:100%; margin:16px 0; padding:12px; font:inherit}
+#mainScreen.planner-on .day-panel:has(#routineHome:not([hidden])) {min-height:540px}
+@media(max-width:1000px) {
+ #mainScreen.planner-on #classHome:has(#routineHome:not([hidden])) {grid-template-rows:minmax(560px,1fr) auto}
+}
+@media(max-width:550px){
+ #livePeriod {grid-template-columns:1fr}
+ #workTabs {gap:3px}
+ #workTabs button {font-size:14px}
+}

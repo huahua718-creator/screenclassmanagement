@@ -1096,6 +1096,8 @@
     #teacherUpdate[hidden],#teacherSchedule[hidden] { display:none }
     #planConfirm [hidden] { display:none }
   </style>
+<link rel="stylesheet" href="routines.css">
+<script src="routines.js"></script>
 </head>
 <body>
 
@@ -1222,6 +1224,13 @@
     <section id="classHome" aria-label="班級首頁">
       <section class="day-panel">
         <div class="day-clock"><time id="homeTime"></time><span id="homeDay"></span></div>
+        <section hidden id="routineHome" aria-label="今日作息及自主班務">
+          <span id="routineError"></span>
+          <div id="routineBody">
+            <button id="livePeriod" title="查看今日作息"><strong id="nowTitle"></strong><b id="periodLeft"></b><small id="nextLesson"></small></button>
+            <div id="workTabs"></div><div id="workHint"></div>
+          </div>
+        </section>
         <div class="day-heading">
           <h2 id="homeTitle">今日任務</h2>
           <button id="homeRefresh" onclick="refreshHomeTasks()">↻ 更新</button>
@@ -2079,6 +2088,16 @@
     <p role="status" id="photoStatus"></p>
     <div id="photoPreview" class="plan-grid"></div>
     <button id="publishPlan" class="primary" hidden>確認取代基本課表</button>
+  </dialog>
+  <dialog id="routinePanel" class="plan-dialog" aria-labelledby="workTitle">
+    <header><h2 id="workTitle"></h2><button id="workRefresh">更新</button><button onclick="this.closest('dialog').close()">關閉</button></header>
+    <p role="status" id="workStatus"></p><div id="routineTimes"></div><div id="workList"></div>
+  </dialog>
+  <dialog id="workAuth" class="plan-dialog" aria-labelledby="authLabel">
+    <form id="workForm"><h2 id="authLabel"></h2>
+      <input type="password" id="workPass" autocomplete="off" placeholder="教師或幹部班務通行碼" required maxlength="64">
+      <button type="button" onclick="this.closest('dialog').close()">取消</button> <button class="primary">送出</button>
+    </form>
   </dialog>
   <dialog id="planPanel" class="plan-dialog">
     <header><h2 id="planHeading"></h2><button id="editBase">基本課表</button><button id="planRefresh">更新</button><button onclick="this.closest('dialog').close()">關閉</button></header>
@@ -3190,18 +3209,24 @@ function initPlanner() {
     confirmBox.showModal();
     el(correcting?'planSubject':'planPass').focus();
   }
+  const routine=typeof initRoutines==='function'?initRoutines(sync):null;
+  el('homeRefresh').addEventListener('click',()=>sync());
   async function sync(change) {
     if(busy||confirmBox.open) return;
     busy=true;
+    routine?.locked(true);
     el('planRefresh').disabled=true;
     content.inert=true;
     el('planStatus').textContent=change?'正在寫入試算表…':'讀取中…';
     try{
-      const r=change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
+      const work=change?.action==='changeRoutine';
+      const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
       state=r;
-      render(change?change.kind+'已同步至試算表':'');
+      routine?.update(r,work?'已同步至試算表':'');
+      render(change&&!work?change.kind+'已同步至試算表':'');
     }catch(e){
+      routine?.error(e.message);
       state=null;
       content.replaceChildren();
       card(schedule,'點此重新讀取');
@@ -3209,6 +3234,7 @@ function initPlanner() {
       el('planStatus').textContent=e.message+' 請按更新確認最新資料。';
     }finally{
       content.inert=false;
+      routine?.locked(false);
       el('planRefresh').disabled=busy=false;
     }
   }
@@ -3247,7 +3273,7 @@ function initPlanner() {
   schedule.hidden=duty.hidden=false;
   el('mainScreen').classList.add('planner-on');
   sync();
-  setInterval(()=>{if(!document.hidden&&!panel.open&&el('mainScreen').classList.contains('home')) sync();},300000);
+  setInterval(()=>{if(!document.hidden&&!panel.open&&!el('workAuth').open&&el('mainScreen').classList.contains('home')) sync();},300000);
 }
 
 function initClassHome() {

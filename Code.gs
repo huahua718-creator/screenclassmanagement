@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.17.3';
+const CLASS_RELEASE_ = '2026.12.22.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -279,7 +279,7 @@ function doPost(e) {
     } else if (action === 'recognizeSchedule') {
       classPlanner_(data);
       result=recognizeSchedule_(data.image,data.classCode);
-    } else if (action === 'getClassPlanner' || action === 'changeClassPlanner') {
+    } else if (action === 'getClassPlanner' || action === 'changeClassPlanner' || action === 'changeRoutine') {
       result = classPlanner_(data);
     } else if (action === 'submitMissingText') {
       result = saveNewMissingRecords(data.targetItem, data.studentNos, data.todayStr, "打字輸入");
@@ -1317,7 +1317,8 @@ function classPlanner_(input, boundBook) {
       s.getRange('A2:B').setNumberFormat('yyyy-mm-dd');
       s.getRange('A1').setNote('單日只填起始日，連假可填含首尾的日期區間。例 2027-02-01');
     });
-    const role=input.action==='getClassPlanner'?'':plannerAuthorize_(permissions,input);
+    const routineRead=['getClassPlanner','changeRoutine'].includes(input.action);
+    const role=routineRead?'':plannerAuthorize_(permissions,input);
     if(input.action==='unlockStudentPhotos') return {success:true};
     if(teacherMedia_(input.action)) {
       if(input.action==='uploadStudentPhoto' && String(input.manualSeatNo||'').trim()) return {success:true};
@@ -1327,7 +1328,7 @@ function classPlanner_(input, boundBook) {
       cache.put('planOcr',String(count+1),60);
       return {success:true};
     }
-    if(boundBook) return {success:true};
+    if(boundBook) { routineTabs_(tab); return {success:true}; }
     const ranges=dates.getLastRow()>1?dates.getRange(2,1,dates.getLastRow()-1,2).getValues().map(r=>r.map(v=>
       v instanceof Date ? Utilities.formatDate(v,ss.getSpreadsheetTimeZone(),'yyyy-MM-dd') : String(v).trim())):[];
     if(!log.getRange('H1').getValue()) log.getRange('H1').setValue('操作角色');
@@ -1348,7 +1349,15 @@ function classPlanner_(input, boundBook) {
       return plannerView_(projectPlanner_(payload),base,people,today,monday,events.length);
     }
     const state=view();
-    if (input.action==='getClassPlanner') return state;
+    function withRoutines(current){
+      try { current.routine=routines_(routineTabs_(tab),current,input,permissions); }
+      catch(e) {
+        if(input.action==='changeRoutine') throw e;
+        current.routineError=String(e.message||e);
+      }
+      return current;
+    }
+    if (routineRead) return withRoutines(state);
     if (input.revision!==state.revision) throw Error('資料已更新，請重新整理再操作');
     const stamp = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
     let row,applyBase;
@@ -1383,7 +1392,7 @@ function classPlanner_(input, boundBook) {
     if(applyBase) applyBase();
     log.getRange(log.getLastRow()+1,1,1,8).setNumberFormat('@').setValues([row.map(x=>x.startsWith('=')?"'"+x:x)]);
     SpreadsheetApp.flush();
-    return next;
+    return withRoutines(next);
   } finally { lock.releaseLock(); }
 }
 
@@ -1459,4 +1468,114 @@ function recognizeSchedule_(image,classCode) {
     throw Error('課表格式不完整，請重新拍攝');
   }
   throw Error('Gemini 暫時無法使用，請稍後再試');
+}
+
+// Daily routines stay in the class spreadsheet. Only the current day's state leaves GAS.
+function routineTabs_(tab) {
+  const times=tab('作息時間',['時段','開始','結束','節次（1–8）','適用星期','地點或用品提醒'],s=>{
+    const rows=[['晨光','07:40','08:00'],['晨間打掃','08:00','08:20'],
+      ['第一節','08:20','09:00',1],['第二節','09:10','09:50',2],
+      ['第三節','10:10','10:50',3],['第四節','11:00','11:40',4],
+      ['午餐','11:40','12:30'],['午休','12:30','13:10'],
+      ['第五節','13:20','14:00',5],['第六節','14:10','14:50',6],
+      ['打掃','14:50','15:10'],['第七節','15:10','15:50',7],['放學','15:50','16:00']];
+    s.getRange('A2:F').setNumberFormat('@');
+    s.getRange(2,1,rows.length,6).setValues(rows.map(([a,b,c,d])=>[a,b,c,d||'','12345','']));
+    s.getRange('E1').setNote('1 到 5 代表週一到週五，例如 1245 排除星期三。留空為每個平日。空檔自動顯示下課。');
+    s.getRange('D1').setNote('填入數字會連動本週課表，非課程請留空。');
+    s.setColumnWidth(6,260);
+  });
+  const work=tab('班務工作',['類別','工作項目','適用星期','時段（選填）','輪值順位（選填）'],s=>{
+    s.getRange('A2:E').setNumberFormat('@');
+    s.getRange('A2:E8').setValues([
+      ['每日','繳交聯絡簿','','晨光',''],['每日','整理抽屜','','',''],
+      ['值日','擦黑板','','晨間打掃',1],['值日','整理講桌','','打掃',2],
+      ['值日','倒垃圾','135','打掃',''],['放學','帶齊作業和用品','','放學',''],
+      ['放學','檢查門窗、電燈和電扇','','放學','']]);
+    s.getRange('A1').setNote('每日、值日、放學。刪除範例列即可停用。工作項目請勿重複。');
+    s.getRange('C1').setNote('例如 135 表示週一、三、五。留空為每個平日。');
+    s.getRange('E1').setNote('值日可填 1、2… 對應當日輪值名單，超過人數循環分配。留空為共同負責。');
+    s.setColumnWidth(2,280);
+  });
+  const log=tab('班務完成紀錄',['班務日期','工作代碼','類別','工作項目','當日負責','狀態','更新時間','操作角色'],s=>{
+    s.getRange('A:H').setNumberFormat('@');
+    s.setColumnWidth(4,280);
+    s.setColumnWidth(7,200);
+  });
+  return {times,work,log};
+}
+
+function routineDay_(state,times,work) {
+  const day=planDay_(state.today)+1;
+  const assigned=state.days.find(d=>d.date===state.today)?.assigned||[];
+  const out={slots:[],items:[],errors:[],off:day>5};
+  if(out.off) return out;
+  function each(rows,name,fn){
+    rows.forEach((row,i)=>{
+      const r=row.map(v=>String(v).trim());
+      if(!r.some(Boolean)) return;
+      const days=r[name==='作息時間'?4:2]||'12345';
+      if(!/^[1-5]+$/.test(days)||(days.includes(String(day))&&!fn(r)))
+        out.errors.push(name+' 第 '+(i+2)+' 列格式或時間有誤');
+    });
+  }
+  const minutes=t=>/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)?Number(t.split(':')[0])*60+Number(t.slice(-2)):-1;
+  each(times,'作息時間',([name,a,b,p,,note])=>{
+    const start=minutes(a),end=minutes(b);
+    if(!name||start<0||end<=start||(p&&!/^[1-8]$/.test(p))||
+      out.slots.some(s=>s.start<end&&start<s.end)) return false;
+    out.slots.push({name,start,end,note,subject:p?state.grid[(Number(p)-1)*5+day-1]:'',period:!!p});
+    return true;
+  });
+  out.slots.sort((a,b)=>a.start-b.start);
+  each(work,'班務工作',([group,label,,slot,n])=>{
+    if(!['值日','放學','每日'].includes(group)||!label||label.length>100||
+      (n&&!/^[1-9]\d?$/.test(n))) return false;
+    if(group==='值日'&&!assigned.length) return true;
+    const owner=group!=='值日'?'全班':n?assigned[(Number(n)-1)%assigned.length]:assigned.join('、');
+    const id=routineDigest_([group,label,slot,n]);
+    if(out.items.some(t=>t.id===id)) return false;
+    out.items.push({id,group,label,slot,owner,status:'待完成'});
+    return true;
+  });
+  return out;
+}
+function routineDigest_(v){
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(v)));
+}
+function routineTransition_(item,op,role){
+  const admin=role==='教師'||role==='幹部';
+  if(op==='完成'&&item.status==='待完成') return '已完成';
+  if(op==='確認'&&admin&&item.status==='已完成') return '已確認';
+  if(op==='重開'&&admin&&item.status!=='待完成') return '待完成';
+  throw Error('狀態已改變或權限不足，請更新後再試');
+}
+function routines_(tabs,state,input,permissions){
+  const {times,work,log}=tabs;
+  const rows=(s,w)=>s.getLastRow()>1?s.getRange(2,1,s.getLastRow()-1,w).getDisplayValues():[];
+  const day=routineDay_(state,rows(times,6),rows(work,5));
+  const history=log.getLastRow()>1?log.getRange(2,1,log.getLastRow()-1,1)
+    .createTextFinder(state.today).matchEntireCell(true).findAll():[];
+  const latest=new Map();
+  if(history.length){
+    const from=history[0].getRow(),to=history[history.length-1].getRow();
+    log.getRange(from,1,to-from+1,6).getDisplayValues().forEach(r=>{
+      if(r[0]===state.today) latest.set(r[1],r[5]);
+    });
+  }
+  day.items.forEach(t=>{if(latest.has(t.id)) t.status=latest.get(t.id);});
+  const version=()=>routineDigest_([state.today,state.revision,day.items,log.getLastRow()]);
+  if(input.action==='changeRoutine'){
+    const item=day.items.find(t=>t.id===input.item);
+    if(!item||input.day!==state.today||input.workVersion!==version()) throw Error('班務已更新，請重新整理再操作');
+    const role=input.op==='完成'?'學生':plannerAuthorize_(permissions,input);
+    item.status=routineTransition_(item,input.op,role);
+    const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
+    if(!stamp.startsWith(state.today)) throw Error('日期已變更，請更新');
+    const row=[state.today,item.id,item.group,item.label,item.owner,item.status,stamp,role];
+    log.getRange(log.getLastRow()+1,1,1,8).setNumberFormat('@').setValues([row.map(v=>v.startsWith('=')?"'"+v:v)]);
+    SpreadsheetApp.flush();
+  }
+  day.version=version();
+  return day;
 }
