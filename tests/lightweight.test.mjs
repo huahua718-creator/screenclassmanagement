@@ -50,7 +50,7 @@ test('only anonymous positions cross the network and zero is a valid position',a
   assert.throws(()=>gas.plannerView_(response,[],names,d,d,2));
 });
 test('GAS rejects bad permissions and stale revisions, outage before swap never appends',()=>{
-  const headers={'班級課表':'節次','值日輪值':'輪值順序（每列一人）','班務異動':'登記時間','班務權限':'班務角色','免輪值日期':'起始日'};
+  const headers={'班級課表':'節次','值日輪值':'輪值順序（每列一人）','班務異動':'登記時間','班務權限':'班務角色','免輪值日期':'起始日','幹部名冊':'職務','作業清單':'繳交日期','作業收取紀錄':'登記時間'};
   let writes=0,requests=0;
   gas.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
   gas.CacheService={getScriptCache:()=>({get(){},put(){},remove(){}})};

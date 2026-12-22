@@ -1098,6 +1098,8 @@
   </style>
 <link rel="stylesheet" href="routines.css">
 <script src="routines.js"></script>
+<link rel="stylesheet" href="homework.css">
+<script defer src="homework.js"></script>
 </head>
 <body>
 
@@ -1238,6 +1240,7 @@
         <div id="homeTasks" tabindex="0" aria-labelledby="homeTitle">正在讀取任務…</div>
       </section>
       <nav class="home-tools" aria-label="班級常用工具">
+        <button hidden id="workDesk" style="--tile:#fff3cd;--ink:#704309">幹部中心　收作業 · 補交 ›</button>
         <button hidden id="scheduleCard" class="plan-card">本週課表 ›<span>讀取中…</span></button>
         <button hidden id="dutyCard" class="plan-card">值日輪值 ›<span>讀取中…</span></button>
         <button onclick="openReminders()" style="--tile:#dcf4eb;--ink:#096451"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4z M8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5"/></svg>班級提醒</button>
@@ -3223,6 +3226,8 @@ function initPlanner() {
       const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
       state=r;
+      el('workDesk').hidden=!r.homeworkEnabled;
+      el('workDesk').dataset.individual=String(!!r.individualOfficers);
       routine?.update(r,work?'已同步至試算表':'');
       render(change&&!work?change.kind+'已同步至試算表':'');
     }catch(e){
@@ -3836,15 +3841,21 @@ async function openReminders() {
       }
 
       keys.forEach(itemTitle => {
-        const studentBadges = grouped[itemTitle].map(no => 
-          `<button class="student-btn" onclick="clearSingleStudent(this, '${no}', '${itemTitle}')">${no} 號 (銷案)</button>`
-        ).join('');
-
-        list.innerHTML += `
-          <div class="reminder-card 作業" style="flex-direction:column; align-items:flex-start;">
-            <div style="font-size:1.2rem; font-weight:bold; color:#1e293b;">📌 ${itemTitle} (剩 ${grouped[itemTitle].length} 人)</div>
-            <div class="student-badge-group">${studentBadges}</div>
-          </div>`;
+        const card=document.createElement('div'), title=document.createElement('strong'), badges=document.createElement('div');
+        card.className='reminder-card 作業';
+        card.style.cssText='flex-direction:column; align-items:flex-start';
+        title.textContent='📌 '+itemTitle+' (剩 '+grouped[itemTitle].length+' 人)';
+        badges.className='student-badge-group';
+        for(const no of grouped[itemTitle]){
+          const btn=document.createElement('button');
+          btn.className='student-btn';
+          const managed=itemTitle.startsWith('【收件】')&&!isDemoMode();
+          btn.textContent=no+(managed?' 號 (補交)':' 號 (銷案)');
+          btn.onclick=()=>managed?openWorkDesk(itemTitle):clearSingleStudent(btn,no,itemTitle);
+          badges.append(btn);
+        }
+        card.append(title,badges);
+        list.append(card);
       });
     }
 
@@ -3865,7 +3876,9 @@ async function openReminders() {
       const timer = setTimeout(async () => {
         pendingClearTimers.delete(key);
         try {
-          await callGAS('markSingleStudentCompleted', { studentNo, itemTitle });
+          const pass=document.getElementById('workDesk').dataset.individual==='true'?await workPass():'';
+          const reply=await callGAS('markSingleStudentCompleted', { studentNo, itemTitle,pass });
+          if(reply?.success===false) throw Error(reply.error||'銷案未完成');
           btn.remove();
         } catch (err) {
           btn.style.backgroundColor = '#ef4444';

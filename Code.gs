@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.22.1';
+const CLASS_RELEASE_ = '2026.12.22.2';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -270,8 +270,8 @@ function doPost(e) {
       result=boardRead_(data);
     } else if (['getTomorrowReminders','getThisWeekReminders','getNextWeekReminders','getTodayTasks','getTodayReminders','getRecentAssignments','getUnsettledMissingItems'].includes(action)) {
       result=legacyBoard_(data);
-    } else if (action === 'markSingleStudentCompleted') {
-      result = markSingleStudentCompleted(data.studentNo, data.itemTitle);
+    } else if (['markSingleStudentCompleted','homeworkList','homeworkSave','homeworkCreate'].includes(action)) {
+      result = classPlanner_(data);
     } else if (action === 'validateStudentLogin') {
       result = validateStudentLogin(data);
     } else if (action === 'getStudentMissingItems') {
@@ -364,11 +364,10 @@ function updateStudentsSheetSummary() {
   }
 
   const studentData = studentSheet.getDataRange().getValues();
-  for (let i = 1; i < studentData.length; i++) {
-    const seatNo = String(studentData[i][0]).padStart(2, '0');
-    const itemsList = pendingByStudent[seatNo] ? pendingByStudent[seatNo].join(", ") : "";
-    studentSheet.getRange(i + 1, 4).setValue(itemsList);
-  }
+  if(studentData.length>2) studentSheet.getRange(3,4,studentData.length-2,1).setValues(studentData.slice(2).map(row=>{
+    const items=(pendingByStudent[String(row[0]).padStart(2,'0')]||[]).join(', ');
+    return [items.startsWith('=')?"'"+items:items];
+  }));
 }
 
 /**
@@ -1317,6 +1316,13 @@ function classPlanner_(input, boundBook) {
       s.getRange('A2:B').setNumberFormat('yyyy-mm-dd');
       s.getRange('A1').setNote('單日只填起始日，連假可填含首尾的日期區間。例 2027-02-01');
     });
+    if(boundBook || input.action==='getClassPlanner' || input.action.startsWith('homework')) homeworkTabs_(tab);
+    if(input.action==='markSingleStudentCompleted'){
+      if(String(input.itemTitle).startsWith('【收件】')) throw Error('請從「收作業」登記補交，保留操作紀錄');
+      if(officerRows_(permissions).length) plannerAuthorize_(permissions,input);
+      return markSingleStudentCompleted(input.studentNo,input.itemTitle);
+    }
+    if(input.action.startsWith('homework')) return homework_(ss,permissions,input,today);
     const routineRead=['getClassPlanner','changeRoutine'].includes(input.action);
     const role=routineRead?'':plannerAuthorize_(permissions,input);
     if(input.action==='unlockStudentPhotos') return {success:true};
@@ -1350,6 +1356,8 @@ function classPlanner_(input, boundBook) {
     }
     const state=view();
     function withRoutines(current){
+      current.homeworkEnabled=true;
+      current.individualOfficers=officerRows_(permissions).length>0;
       try { current.routine=routines_(routineTabs_(tab),current,input,permissions); }
       catch(e) {
         if(input.action==='changeRoutine') throw e;
@@ -1404,18 +1412,35 @@ function plannerRole_(codes, pass) {
 function teacherMedia_(action) {
   return ['recognizeSchedule','processAudioInput','processMissingAudio','uploadStudentPhoto'].includes(action);
 }
-function plannerAuthorize_(sheet,input) {
+function plannerAuthorize_(sheet,input,access={}) {
   const cache=CacheService.getScriptCache();
   const attempts=Number(cache.get('plannerFails')||0);
   if(attempts>=8) throw Error('通行碼錯誤次數過多，請稍候一分鐘');
   const codes=sheet.getRange('B2:B3').getDisplayValues().map(r=>r[0].trim());
-  const role=plannerRole_(codes,input.pass);
+  const rows=officerRows_(sheet);
+  const match=rows.filter(r=>r[2]===input.pass);
+  let role=plannerRole_(codes,input.pass);
+  let rights=officerRights_();
+  if(rows.length && (role!=='教師'||match.length)){
+    role='';
+    if(match.length===1 && !codes.includes(input.pass) && plannerRole_(['',input.pass],input.pass)){
+      const row=match[0];
+      if(row[3]==='TRUE' && row[0] && row[1] && rows.filter(r=>r[1]===row[1]).length===1){
+        role='幹部・'+row[0]+'／'+row[1];
+        rights=rights.filter((_,i)=>row[i+4]==='TRUE');
+      }
+    }
+  }
   if (!role) {
     cache.put('plannerFails',String(attempts+1),60);
     throw Error('請輸入正確的班務通行碼');
   }
   cache.remove('plannerFails');
+  access.rights=rights;
   if ((input.action==='unlockStudentPhotos'||teacherMedia_(input.action)||input.kind==='匯入課表') && role!=='教師') throw Error('僅限教師執行辨識、解鎖照片或匯入整張課表');
+  const need=input.action==='changeRoutine'?'班務確認':input.action==='markSingleStudentCompleted'?'補交':
+    input.action==='changeClassPlanner'?(['代班','順延'].includes(input.kind)?'輪值':input.kind):'';
+  if(need && !rights.includes(need)) throw Error('未獲授權：'+need);
   return role;
 }
 function planSubject_(value) {
@@ -1544,7 +1569,7 @@ function routineDigest_(v){
   return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(v)));
 }
 function routineTransition_(item,op,role){
-  const admin=role==='教師'||role==='幹部';
+  const admin=role==='教師'||role==='幹部'||String(role).startsWith('幹部・');
   if(op==='完成'&&item.status==='待完成') return '已完成';
   if(op==='確認'&&admin&&item.status==='已完成') return '已確認';
   if(op==='重開'&&admin&&item.status!=='待完成') return '待完成';
@@ -1578,4 +1603,145 @@ function routines_(tabs,state,input,permissions){
   }
   day.version=version();
   return day;
+}
+
+function officerRights_(){ return ['調課','修正課表','輪值','班務確認','收作業','補交']; }
+function homeworkTabs_(tab){
+  tab('幹部名冊',['職務','代號或座號','個人通行碼','啟用',...officerRights_()],s=>{
+    s.getRange('A2:C101').setNumberFormat('@');
+    s.getRange('D2:J101').insertCheckboxes();
+    s.getRange('A1').setNote('每人一列，代號及通行碼不可重複。填入任一 A:C 後停用班務權限 B3，卸任請取消啟用並保留列。');
+    s.getRange('C1').setNote('8 至 64 字，不得與班務權限重複。試算表僅限教師存取。');
+  });
+  tab('作業清單',['繳交日期','作業名稱','說明','停用'],s=>{
+    s.getRange('A2:A').setNumberFormat('yyyy-mm-dd');
+    s.getRange('B2:C').setNumberFormat('@');
+    s.getRange('D2:D101').insertCheckboxes();
+    s.getRange('A1').setNote('日期及名稱組合作為識別，開始收件後請勿改名或改期。完成後可勾停用以封存。');
+  });
+  tab('作業收取紀錄',['登記時間','繳交日期','作業名稱','座號','原狀態','新狀態','操作角色'],s=>s.getRange('A:G').setNumberFormat('@'));
+}
+function classRows_(s,width){
+  const n=s?s.getLastRow()-1:0;
+  return n>0?s.getRange(2,1,n,width).getDisplayValues().map(row=>row.map(x=>x.trim())):[];
+}
+function officerRows_(sheet){
+  const roster=sheet.getParent?.().getSheetByName('幹部名冊');
+  return classRows_(roster,10).filter(r=>r[0]||r[1]||r[2]);
+}
+function dataSeat_(v){
+  if(!/^\d{1,3}$/.test(String(v))||!Number(v)) throw Error('請檢查 Students 座號');
+  return String(Number(v)).padStart(2,'0');
+}
+function workTitle_(v){
+  if(typeof v!=='string'||!v.trim()||v.length>60||/^[=+@'-]|[<>\x00-\x1f]/.test(v.trim())) throw Error('名稱限 1 至 60 字，請勿輸入公式或標籤');
+  return v.trim();
+}
+function workDate_(v){
+  if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v) throw Error('請確認繳交日期 yyyy-mm-dd');
+  return v;
+}
+function workChanges_(items,changes,rights,teacher){
+  if(!Array.isArray(changes)||!changes.length||changes.length>items.length) throw Error('請先修改收件狀態');
+  const seen=new Set();
+  return changes.map(({seat,status})=>{
+    const prev=items.find(x=>x.seat===seat)?.status;
+    if(!prev||seen.has(seat)||prev===status) throw Error('座號重複或狀態未變更');
+    seen.add(seat);
+    const late=['未交','補交待確認'].includes(prev)&&['補交待確認','已補交'].includes(status);
+    const normal=['未登記','已交','未交','請假','免交'].includes(status);
+    if(!late&&(!normal||(!teacher&&['未交','補交待確認','已補交'].includes(prev)))) throw Error('缺交後請走補交流程，更正請由教師操作');
+    if(!rights.includes(late?'補交':'收作業')) throw Error('未獲授權：'+(late?'補交':'收作業'));
+    return [seat,prev,status];
+  });
+}
+
+// The journal is authoritative. Replaying one assignment repairs interrupted board writes.
+function syncWorkBoard_(sheet,work,states,stamp){
+  const label='【收件】'+work.date+' '+work.title;
+  const open=new Set(), add=[];
+  let changed=false;
+  classRows_(sheet,7).forEach((r,i)=>{
+    if(r[3]!==label||r[4]!=='未繳'||r[6]!=='作業收取') return;
+    const seat=dataSeat_(r[2]), status=states.get(seat);
+    if(!status) return;
+    if(['未交','補交待確認'].includes(status)){open.add(seat);return;}
+    sheet.getRange(i+2,5,1,2).setValues([[status==='已補交'?status:'更正',stamp]]);
+    changed=true;
+  });
+  const start=sheet.getLastRow()+1;
+  for(const [seat,status] of states){
+    if(['未交','補交待確認'].includes(status)&&!open.has(seat))
+      add.push([start+add.length-1,stamp.slice(0,10),seat,label,'未繳','','作業收取']);
+  }
+  if(add.length) sheet.getRange(start,1,add.length,7).setNumberFormat('@').setValues(add);
+  return changed||add.length>0;
+}
+function homework_(ss,permissions,input,today){
+  const access={},role=plannerAuthorize_(permissions,input,access),rights=access.rights;
+  const result={success:true,role,rights,today,works:[]};
+  if(!rights.some(x=>['收作業','補交'].includes(x))){
+    if(input.action==='homeworkList') return result;
+    throw Error('未獲授權');
+  }
+  const list=ss.getSheetByName('作業清單'),log=ss.getSheetByName('作業收取紀錄');
+  const board=ss.getSheetByName('Missing_Items');
+  if(!board) throw Error('缺少 Missing_Items');
+  const ids=new Set();
+  let next=2;
+  classRows_(list,4).forEach(([date,title,note,off],i)=>{
+    if(!date&&!title&&!note&&off!=='TRUE') return;
+    next=i+3;
+    if(!date||!title) return;
+    const id=routineDigest_([date,title]);
+    if(ids.has(id)) throw Error('作業清單有同日同名作業，請先修正');
+    ids.add(id);
+    if(off!=='TRUE') result.works.push({date,title,note,id});
+  });
+  let selected=input.id;
+  if(input.action==='homeworkCreate'){
+    if(!rights.includes('收作業')) throw Error('未獲授權：收作業');
+    const date=workDate_(input.date),title=workTitle_(input.title);
+    selected=routineDigest_([date,title]);
+    if(ids.has(selected)) throw Error('作業已存在，請確認是否已停用');
+    list.getRange(next,1,1,2).setNumberFormat('@').setValues([[date,title]]);
+    result.works.push({date,title,note:'',id:selected});
+  }
+  result.works.sort((a,b)=>b.date.localeCompare(a.date));
+  const work=selected?result.works.find(w=>w.id===selected):result.works[0];
+  if(!work){
+    if(input.action==='homeworkSave') throw Error('作業已變更，請更新');
+    return result;
+  }
+  const students=classRows_(ss.getSheetByName('Students'),2).slice(1).filter(r=>r[0]&&r[1]).map(r=>dataSeat_(r[0]));
+  if(!students.length||new Set(students).size!==students.length) throw Error('請檢查 Students 座號是否重複或名冊為空');
+  const states=new Map();
+  for(const [,date,title,seat,,status] of classRows_(log,7)){
+    if(date===work.date&&title===work.title) states.set(seat,status);
+  }
+  const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
+  const snapshot=()=>{
+    result.id=work.id;
+    result.items=students.map(seat=>({seat,status:states.get(seat)||'未登記'}));
+    result.version=routineDigest_([work.id,result.items,log.getLastRow()]);
+  };
+  snapshot();
+  if(input.action==='homeworkSave'){
+    if(!selected||input.version!==result.version) throw Error('收件紀錄已更新，請重新讀取');
+    const changes=workChanges_(result.items,input.changes,rights,role==='教師');
+    const rows=changes.map(([seat,prev,status])=>{
+      states.set(seat,status);
+      return [stamp,work.date,work.title,seat,prev,status,role].map(x=>x.startsWith('=')?"'"+x:x);
+    });
+    log.getRange(log.getLastRow()+1,1,rows.length,7).setNumberFormat('@').setValues(rows);
+    SpreadsheetApp.flush();
+    result.saved=rows.length;
+    snapshot();
+  }
+  if(states.size && (syncWorkBoard_(board,work,states,stamp)||result.saved)){
+    SpreadsheetApp.flush();
+    updateStudentsSheetSummary();
+  }
+  SpreadsheetApp.flush();
+  return result;
 }
