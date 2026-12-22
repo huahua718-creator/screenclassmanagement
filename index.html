@@ -1100,6 +1100,8 @@
 <script src="routines.js"></script>
 <link rel="stylesheet" href="homework.css">
 <script defer src="homework.js"></script>
+<link rel="stylesheet" href="campus.css">
+<script defer src="campus.js"></script>
 </head>
 <body>
 
@@ -1233,6 +1235,7 @@
             <div id="workTabs"></div><div id="workHint"></div>
           </div>
         </section>
+        <div hidden id="campusBar"><select aria-label="情境切換" onchange="campusSelection=this.value"><option value="">自動</option><option>收件</option><option>課前</option><option>值日</option><option>午休</option><option>放學</option><option>成長</option></select><span id="campusScene"></span><button onclick="campusDesk()">工作台</button></div>
         <div class="day-heading">
           <h2 id="homeTitle">今日任務</h2>
           <button id="homeRefresh" onclick="refreshHomeTasks()">↻ 更新</button>
@@ -1240,6 +1243,7 @@
         <div id="homeTasks" tabindex="0" aria-labelledby="homeTitle">正在讀取任務…</div>
       </section>
       <nav class="home-tools" aria-label="班級常用工具">
+        <button hidden id="myCampus" class="campus-entry" onclick="campusDesk(true)">我的任務 ›</button>
         <button hidden id="workDesk" style="--tile:#fff3cd;--ink:#704309">幹部中心　收作業 · 補交 ›</button>
         <button hidden id="scheduleCard" class="plan-card">本週課表 ›<span>讀取中…</span></button>
         <button hidden id="dutyCard" class="plan-card">值日輪值 ›<span>讀取中…</span></button>
@@ -1277,6 +1281,7 @@
   <!-- 教師手機端畫面 -->
   <div id="teacherScreen" style="display:none;">
     <div class="teacher-card-grid">
+      <button hidden id="teacherCampus" class="mobile-btn-card" style="border-top:5px solid #168274" onclick="campusDesk()"><h3>班務工作台</h3><p>每日摘要、點名、回報與週報</p></button>
       <button hidden class="mobile-btn-card" id="teacherUpdate" style="border-top:5px solid #2563eb">
         <h3>🔄 班級系統更新</h3><p>檢查版本、自動備份與重新部署</p>
       </button>
@@ -1354,6 +1359,7 @@
     </div>
 
     <div id="studentDashboard" style="display:none;">
+      <button hidden id="studentCampus" class="btn-primary" onclick="campusDesk(true)">我的任務與回報</button>
       <div style="background:white; padding:15px; border-radius:12px; margin-bottom:15px; display:flex; justify-content:space-between; align-items:center;">
         <span id="welcomeMsg" style="font-size:1.1rem; font-weight:bold;"></span>
         <button class="btn-danger" style="padding:6px 12px; font-size:0.85rem;" onclick="handleParentLogout()">登出</button>
@@ -3001,6 +3007,7 @@ function initTeacherSchedule() {
   dlg.onclose=()=>{clear();pass.value='';};
   el('photoClose').onclick=()=>dlg.close();
   el('teacherUpdate').hidden=false;
+  el('teacherCampus').hidden=false;
   el('teacherUpdate').onclick=()=>{
     const code=localStorage.getItem('CLASS_CODE')||'';
     if(!/^[A-Z0-9]{6}$/.test(code)) return alert('請先使用六碼綁定正式班級');
@@ -3227,6 +3234,8 @@ function initPlanner() {
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
       state=r;
       el('workDesk').hidden=!r.homeworkEnabled;
+      el('workDesk').classList.toggle('campus-entry',!!r.campus);
+      el('campusBar').hidden=el('myCampus').hidden=!r.campus;
       el('workDesk').dataset.individual=String(!!r.individualOfficers);
       routine?.update(r,work?'已同步至試算表':'');
       render(change&&!work?change.kind+'已同步至試算表':'');
@@ -4190,6 +4199,7 @@ async function setupParentView() {
       document.getElementById('loginCard').style.display = 'none';
       document.getElementById('studentDashboard').style.display = 'block';
       document.getElementById('welcomeMsg').innerText = `👤 ${res.studentNo}號 ${res.studentName}`;
+      document.getElementById('studentCampus').hidden=isDemoMode();
       loadStudentMissingItems(res.studentNo);
     } else {
       alert(res.message);
@@ -4697,7 +4707,9 @@ async function loadLotteryStudents() {
         }));
       }
     } catch { seats.clear(); }
-    lotteryStudentsPool = roster.students.map(student => {
+    const attendance=await callGAS('classPresence').catch(()=>null);
+    const absent=new Set(attendance?.absent||[]);
+    lotteryStudentsPool = roster.students.filter(s=>!absent.has(String(s.id).padStart(2,'0'))).map(student => {
       const id = String(student.id).padStart(2,'0');
       const seat = seats.get(id);
       let seatPos = '全班學生名冊';
@@ -4707,7 +4719,8 @@ async function loadLotteryStudents() {
       }
       return {...student, id, seatPos};
     });
-    renderSlotCard(lotteryStudentsPool[0]);
+    if(lotteryStudentsPool.length)renderSlotCard(lotteryStudentsPool[0]);
+    else if(absent.size)showSyncToast('今天沒有可抽選的到校學生');
   } catch {
     lotteryStudentsPool = [];
     label.textContent = '名冊讀取失敗';

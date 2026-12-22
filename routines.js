@@ -44,6 +44,7 @@ function initRoutines(sync) {
     el('nextLesson').textContent=failed?'同步中斷，請按更新':errors[0]||
       [current?.note,next&&('接著 '+clock(next.start)+' '+title(next)),next?.note].filter(Boolean).join(' · ');
     el('livePeriod').dataset.tone=group;
+    if(state.campus)campusTick(state,{current,next,name},h*3600+m*60+s);
     for(const b of el('workTabs').children) b.classList.toggle('suggested',b.dataset.group===group);
     const focus=items.find(t=>t.status==='待完成'&&current&&t.slot===current.name);
     el('workHint').textContent=focus?'現在 · '+focus.label+'　'+focus.owner:'';
@@ -87,10 +88,10 @@ function initRoutines(sync) {
         const description=node('span',item.label);
         description.append(node('small',[item.slot,item.owner].filter(Boolean).join(' · ')));
         row.append(description);
-        if(item.status==='待完成') row.append(button('回報完成',()=>submit(item,'完成'),'primary'));
+        if(item.status==='待完成') row.append(button('回報完成',()=>item.duty?ask(item,'完成'):submit(item,'完成'),'primary'));
         else {
           row.append(node('b','✓ '+item.status));
-          if(item.status==='已完成') row.append(button('幹部確認',()=>ask(item,'確認'),'primary'));
+          if(item.status==='已完成'&&item.review!=='自主') row.append(button('幹部確認',()=>ask(item,'確認'),'primary'));
           row.append(button('重開',()=>ask(item,'重開')));
         }
         list.append(row);
@@ -102,7 +103,7 @@ function initRoutines(sync) {
   function update(data,message){
     state=data;failed=false;
     el('routineHome').hidden=!data.routine&&!data.routineError;
-    el('routineError').textContent=data.routineError||'';
+    el('routineError').textContent=data.routineError||data.campusError||'';
     el('routineBody').hidden=!data.routine;
     if(!data.routine){if(panel.open)panel.close();return;}
     el('workTabs').replaceChildren(...groups.map(group=>{

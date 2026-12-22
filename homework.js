@@ -23,7 +23,7 @@ function openWorkDesk(target=''){
     <section hidden>
       <p id="wdRights"></p>
       <div id="wdTools">
-        <form id="wdCreate"><input type="date" required aria-label="繳交日期"><input required placeholder="新增作業名稱" maxlength="60" aria-label="作業名稱"><button>＋ 建立作業</button></form>
+        <form id="wdCreate"><input type="date" required aria-label="繳交日期"><input id="wdSubject" placeholder="科目（選填）" aria-label="科目" maxlength="20"><input required placeholder="新增作業名稱" maxlength="60" aria-label="作業名稱"><button>＋ 建立作業</button></form>
         <div class="wd-row"><select aria-label="選擇作業"></select><button id="wdRead">重新讀取</button></div>
         <p id="wdNote"></p>
         <div id="wdBody">
@@ -114,7 +114,7 @@ function openWorkDesk(target=''){
   function discard(){return !edits.size||confirm('放棄未儲存的變更？')}
   q('#wdCreate').onsubmit=e=>{
     e.preventDefault();
-    if(discard())run('homeworkCreate',{date:q('[type=date]').value,title:q('[maxlength="60"]').value});
+    if(discard())run('homeworkCreate',{subject:q('#wdSubject').value,date:q('[type=date]').value,title:q('[maxlength="60"]').value});
   };
   pick.onchange=q('#wdRead').onclick=()=>{
     if(discard())run('homeworkList',{id:pick.value});else pick.value=data.id;

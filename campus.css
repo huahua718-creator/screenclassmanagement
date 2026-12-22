@@ -1,0 +1,19 @@
+#mainScreen.planner-on .home-tools .campus-entry{order:1;grid-column:auto;padding:8px;background:#e0f4ed;color:#155852}
+#mainScreen.planner-on .home-tools #workDesk.campus-entry{background:#fff1ce;color:#704309}
+#campusBar[hidden],#cdLogin[hidden],#mainScreen .home-tools [hidden],#teacherCampus[hidden]{display:none!important}
+#campusBar{display:flex;gap:8px;align-items:center;margin:8px 5% 0;padding:8px;border-radius:14px;background:#e6f6f3;color:#124945}
+#campusBar[data-quiet=true]{background:#243c53;color:#fff}
+#campusBar select,#campusBar button{font:inherit;background:white;color:#165957;border:1px solid #bddcd8;border-radius:10px;padding:10px}
+#campusScene{flex:1;min-width:0;max-height:4.6em;overflow:auto;font:600 clamp(16px,1.4vw,28px)/1.45 system-ui;overflow-wrap:anywhere}
+.campus-desk nav,.cd-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.campus-desk nav{position:sticky;top:0;background:#f8fafc;padding:8px 0;border-bottom:2px solid #e1eaeb}
+.campus-desk h3{margin:18px 0 6px;color:#175f5a}
+.campus-desk .cd-line{padding:12px 0;border-bottom:1px solid #dce7eb}
+.cd-line span{flex:1;min-width:9em;overflow-wrap:anywhere}
+.cd-line input[type=checkbox]{width:30px;accent-color:#10665e}
+.cd-line select.pending{background:#fff0d1}
+.campus-desk nav button{flex:1;white-space:nowrap}
+#cdMessage{color:#075c52}
+#cdLogin input,.cd-line input:not([type=checkbox]){flex:1;min-width:8em}
+#cdLogin [name=seat]{max-width:6em}
+@media(max-height:800px){#mainScreen.planner-on .day-clock time{font-size:clamp(36px,7vh,60px)}#mainScreen.planner-on .day-clock{padding:10px 5%}#mainScreen.planner-on .day-heading{margin:4px 5%}#mainScreen.planner-on .day-panel{overflow:auto}#homeTasks{min-height:88px}}

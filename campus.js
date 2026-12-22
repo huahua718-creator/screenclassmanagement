@@ -1,0 +1,207 @@
+// Shared classroom screen. Credentials live only for the open dialog.
+function campusDesk(student=false){
+  const box=document.createElement('dialog');
+  box.className='work-dialog campus-desk';
+  box.setAttribute('aria-label',student?'我的任務':'班務工作台');
+  box.innerHTML='<header><b></b><button id="cdExit">登出 ×</button></header>'+
+    '<form id="cdLogin"><input name="seat" inputmode="numeric" maxlength="3" placeholder="座號" aria-label="座號">'+
+    '<input name="secret" type="password" maxlength="64" required autocomplete="off"><button class="primary">登入</button></form>'+
+    '<p role="status" id="cdMessage"></p><nav></nav><section></section>';
+  document.body.append(box);
+  const q=s=>box.querySelector(s),form=q('form'),status=q('#cdMessage'),body=q('section'),nav=q('nav');
+  q('b').textContent=student?'我的任務':'班務工作台';
+  form.seat.hidden=!student;form.seat.required=student;
+  form.secret.placeholder=student?'學生密碼':'教師或幹部通行碼';
+  form.secret.setAttribute('aria-label',form.secret.placeholder);
+  status.textContent='閒置兩分鐘會自動登出，離開前請按登出。';
+  let auth={},data,timer,active='',busy=false,dirty=false;
+  const idle=()=>{clearTimeout(timer);timer=setTimeout(()=>box.close(),120000)};
+  box.onpointerdown=box.onkeydown=idle;
+  q('#cdExit').onclick=()=>box.close();
+  box.onclose=()=>{
+    clearTimeout(timer);box.remove();auth={};data=null;
+    if(dirty&&document.getElementById('workDesk').offsetParent)document.getElementById('homeRefresh').click();
+  };
+  const node=(tag,text,cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n};
+  function button(label,fn,cls=''){
+    const b=node('button',label,cls);b.type='button';b.onclick=fn;return b;
+  }
+  function line(text,...controls){
+    const row=node('div','','cd-line');row.append(node('span',text),...controls);body.append(row);
+  }
+  function heading(text){body.append(node('h3',text))}
+  function tasks(){
+    heading('今天的工作');
+    if(!data.tasks.length)line('今天沒有指派工作。');
+    for(const t of data.tasks){
+      const controls=[];
+      function act(op){return button(op,()=>run('routine',{item:t.id,op,workVersion:data.workVersion}))}
+      if(t.status==='待完成'){
+        if(t.personal)controls.push(button('我完成了',()=>run('personal',{id:t.id})));
+        else if(!student||!t.duty)controls.push(act('完成'));
+      }else if(!student){
+        if(t.status==='已完成'&&t.review!=='自主')controls.push(act('確認'));
+        controls.push(act('重開'));
+      }
+      line([t.slot,t.label,t.owner,t.status].filter(Boolean).join(' · '),...controls);
+    }
+    if(student){
+      heading('明天記得');line(data.tomorrow.join('、')||'暫無提醒');
+      heading('我的作業');
+      for(const title of data.legacy)line('尚待補交 · '+title);
+    }else{
+      heading('收件進度');
+      body.append(button('前往收作業與補交',()=>{box.close();openWorkDesk()}));
+    }
+    for(const w of data.works){
+      const controls=[];
+      if(student&&w.status==='未交')controls.push(button('已補交，請確認',()=>run('makeup',{date:w.date,title:w.title})));
+      line([w.date.slice(5),w.title,w.owner,student?w.status:w.done+' / '+w.total,w.returning?'返校後請洽小老師':'',w.remind?'請盡快補交':''].filter(Boolean).join(' · '),...controls);
+    }
+    if(!student&&data.alerts.length){
+      heading('待追蹤');
+      for(const a of data.alerts)line((a.flag?'請留意 · ':'')+a.seat+' 號 · '+a.title+' · '+a.status+' '+a.days+' 天');
+    }
+  }
+  function roll(){
+    heading(data.teacher?'確認全班出缺席':'初點後交由教師確認');
+    line('確認後午餐人數 '+data.lunch+' 人 · 橘色為待確認');
+    const selects=[];
+    for(const r of data.roll){
+      const s=node('select','');s.setAttribute('aria-label',r.seat+' 號');
+      for(const v of ['到校','請假','缺席'])s.add(new Option(v,v));
+      s.value=r.value;if(r.pending)s.className='pending';
+      selects.push([r.seat,s]);line(r.seat+' 號'+(r.pending?' · 待確認':''),s);
+    }
+    body.append(button(data.teacher?'確認並同步全班':'送出初點',()=>run('attendance',{version:data.version,values:Object.fromEntries(selects.map(([k,s])=>[k,s.value]))}),'primary'));
+  }
+  function summary(){
+    const open=data.tasks.filter(t=>t.status==='待完成');
+    const flagged=new Set(data.alerts.filter(a=>a.flag).map(a=>a.seat));
+    heading('今日摘要 · '+data.today);
+    line('班務 '+(data.tasks.length-open.length)+' / '+data.tasks.length+'　午餐 '+data.lunch+' 人');
+    line('關注 '+flagged.size+' 人　初點待確認 '+data.roll.filter(r=>r.pending).length+' 人　異常 '+data.issues.length+' 件');
+    for(const w of data.works.filter(w=>w.date===data.today))line(w.title+'　'+w.done+' / '+w.total);
+    for(const t of open)line('待完成 · '+t.label+' · '+t.owner);
+    for(const a of data.alerts.filter(a=>a.flag))line(a.seat+' 號 · '+a.title+' · '+a.days+' 天');
+    heading('聯絡簿轉收件');
+    const selected=new Set();
+    for(const w of data.candidates){
+      const check=node('input','');check.type='checkbox';check.setAttribute('aria-label',w.title);
+      const id=w.date+'|'+w.title;
+      check.onchange=()=>check.checked?selected.add(id):selected.delete(id);
+      line([w.date,w.title,w.subject,w.owner||'未指定'].filter(Boolean).join(' · '),check);
+    }
+    if(data.candidates.length)body.append(button('建立勾選作業',()=>selected.size&&run('accept',{choices:[...selected]}),'primary'));
+    else line('目前沒有待確認的新作業。');
+    heading('待處理回報');
+    for(const [time,category,note,owner,,,id] of data.issues)line([time,category,note,owner].join(' · '),button('結案',()=>run('resolve',{id})));
+  }
+  function report(){
+    heading('回報班務問題');
+    line('受傷、衝突或危險請立即告知老師。請勿填寫敏感個資。');
+    const kind=node('select',''),note=node('input','');
+    kind.setAttribute('aria-label','回報類型');
+    for(const k of ['設備','掃具','作業','班務','其他'])kind.add(new Option(k,k));
+    note.placeholder='位置及情況（60 字內）';note.maxLength=60;
+    line('',kind,note,button('送出回報',()=>note.value.trim()&&run('report',{category:kind.value,note:note.value}),'primary'));
+  }
+  function week(){
+    const w=data.week;heading('共同目標 · '+w.points+' 點'+(w.goal?' / '+w.goal+' 點':''));
+    if(w.goal)line('達標獎勵 · '+w.reward);
+    const pct=(n,d)=>d>0?Math.round(100*n/d)+'%':'—';
+    for(const [date,n,d,m,l,a,b,p,,x,y] of data.weeks.slice().reverse()){
+      line(date+' 起　作業 '+pct(n,d)+'　補交 '+pct(l,m)+'　班務 '+pct(a,b)+'　幹部 '+pct(x,y)+'　'+p+' 點');
+    }
+    heading('本週各科完成率');
+    const subjects=new Map();
+    for(const [k,n,d] of data.trend){
+      const [a,b]=subjects.get(k)||[0,0];subjects.set(k,[a+n,b+d]);
+    }
+    for(const [k,[a,b]] of subjects)line(k+' · '+pct(a,b)+'（'+a+'/'+b+'）');
+    heading('近期補交');
+    for(const [seat,title,d,end] of data.history.reverse())line(seat+' 號 · '+title+' · '+end+' 補交 · '+Math.max(0,(Date.parse(end)-Date.parse(d))/86400000)+' 天');
+  }
+  function draw(){
+    nav.replaceChildren();body.replaceChildren();
+    const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
+    if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
+    for(const [label,show] of tabs){
+      nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
+      if(label===active)show();
+    }
+    nav.append(button('更新',()=>run()));
+  }
+  async function run(op='read',extra={}){
+    if(busy)return;
+    busy=true;form.inert=nav.inert=body.inert=true;
+    status.textContent='同步中…';
+    try{
+      const day=data?.today;
+      if(op==='routine'){
+        const r=await callGAS('changeRoutine',{...auth,...extra,day});
+        if(!r?.success)throw Error(r?.error||'未能完成');
+        if(!box.open)return;
+      }
+      const result=await callGAS('campusDesk',{...auth,day,...(op==='routine'?{}:{op,...extra})});
+      if(!box.open)return;
+      if(!result?.success)throw Error(result?.error||'請先更新班級程式');
+      if(op!=='read')dirty=true;
+      form.hidden=true;data=result;
+      status.textContent=data.role+'　'+(op==='read'?'已更新':'已同步至試算表');
+      draw();
+    }catch(e){status.textContent=e.message;if(!data)auth={}}
+    finally{busy=false;form.inert=nav.inert=body.inert=false}
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    auth=student?{mode:'student',seatNo:form.seat.value,pwd:form.secret.value}:{pass:form.secret.value};
+    form.secret.value='';run();
+  };
+  box.showModal();idle();
+}
+
+let campusSelection='',campusAudio;
+const campusPlayed=new Set();
+document.addEventListener('pointerdown',()=>{
+  if(window.AudioContext&&document.getElementById('campusBar')?.offsetParent){
+    campusAudio??=new AudioContext();
+    if(campusAudio.state==='suspended')campusAudio.resume().catch(()=>{});
+  }
+});
+function campusTick(state,moment,seconds){
+  const c=state.campus,bar=document.getElementById('campusBar');
+  if(!bar||!c)return;
+  const {current,next,name}=moment;
+  const min=seconds/60;
+  const warning=state.routine.slots.flatMap(slot=>c.reminders.filter(r=>
+    [slot.name,slot.subject].includes(r.name)&&min<slot.start&&min>=slot.start-r.min
+  ).map(r=>({...r,start:slot.start})))[0];
+  const scene=current?.scene||name;
+  const quiet=/午休/.test(scene);
+  const leaving=/放學/.test(scene)||state.routine.slots.some(s=>/放學/.test(s.scene||s.name)&&s.start-min<=c.lead&&min<s.start);
+  const auto=leaving?'放學':quiet?'午休':/午餐|打掃/.test(scene)?'值日':/晨|到校|自習/.test(scene)?'收件':'課前';
+  const selected=campusSelection||(c.auto?auto:'收件');
+  const summary=group=>state.routine.items.filter(t=>t.group===group&&t.status==='待完成').map(t=>t.label+' '+t.owner).join('、');
+  const lines={
+    '收件':c.progress.map(w=>w.title+' '+w.done+'/'+w.total).join('　')||'今天沒有收件項目',
+    '課前':next?[next.name,next.subject,next.note].filter(Boolean).join(' · '):'請確認今日任務',
+    '值日':(/午餐/.test(scene)?'用餐 '+c.lunch+' 人　':'')+(summary('值日')||'目前無待辦值日工作'),
+    '午休':'安靜休息，提示音暫停',
+    '放學':(summary('放學')||'檢核完成')+'　明天：'+(c.tomorrow.join('、')||'尚無提醒'),
+    '成長':c.goal?'本週 '+c.points+' / '+c.goal+' 點　'+(c.points>=c.goal?'達標！':'目標 · ')+c.reward:'共同目標已關閉'
+  };
+  bar.dataset.quiet=String(quiet);
+  document.getElementById('campusScene').textContent=warning&&!quiet&&!campusSelection?
+    warning.name+' · '+warning.note:lines[selected];
+  if(warning&&warning.bell&&c.sound&&!quiet&&campusAudio?.state==='running'){
+    const key=state.today+'-'+warning.start;
+    if(campusPlayed.has(key))return;
+    campusPlayed.add(key);
+    [523,659,784].forEach((hz,i)=>{
+      const osc=campusAudio.createOscillator(),gain=campusAudio.createGain(),t=campusAudio.currentTime+i*.16;
+      osc.frequency.value=hz;gain.gain.setValueAtTime(.055,t);gain.gain.exponentialRampToValueAtTime(.001,t+.5);
+      osc.connect(gain).connect(campusAudio.destination);osc.start(t);osc.stop(t+.51);
+    });
+  }
+}

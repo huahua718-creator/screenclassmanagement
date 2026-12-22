@@ -1207,6 +1207,7 @@
     }
 
     // 向雲端同步名單與最新座位狀態
+    let dayAbsent=new Set();
     async function syncWithCloudData() {
       try {
         const res = await callBackend('getStudentData');
@@ -1218,6 +1219,8 @@
           document.getElementById('classTitle').innerText = `${state.className} - 座位表`;
         }
 
+        const presence=await callBackend('classPresence');
+        dayAbsent=new Set(presence?.absent||[]);
         const seatRes = await callBackend('loadSeatingState');
         const savedState = (seatRes && seatRes.data) ? seatRes.data : seatRes;
         if (savedState && savedState.grid && savedState.grid.length > 0) {
@@ -1439,7 +1442,7 @@
             const avatarInfo = getStudentAvatarInfo(cell.student);
             cellEl.innerHTML = `
               <div class="flex items-center justify-between w-full px-1">
-                <span class="text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-full print-id">${escapeLabel(cell.student.id)} 號</span>
+                <span class="text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-full print-id">${escapeLabel(cell.student.id)} 號${dayAbsent.has(String(cell.student.id).padStart(2,'0'))?' · 未到':''}</span>
                 <span class="text-[10px] font-semibold text-slate-400 print-coord">${r+1}-${c+1}</span>
               </div>
               <div class="relative my-auto flex flex-col items-center justify-center w-full">
