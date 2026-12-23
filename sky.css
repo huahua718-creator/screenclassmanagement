@@ -48,3 +48,15 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
  #skyHome nav button{font-size:15px}
  #skyBuild{top:auto;bottom:3%}
 }
+#skyDialog:has(.sky-ballot){width:min(880px,94vw)}
+.sky-ballot{display:grid;gap:14px;text-align:center;color:#183759;background:#f1f8ff;border-radius:16px;padding:clamp(10px,2vw,24px);font-size:clamp(16px,1.25vw,23px)}
+.sky-ballot p{margin:0;color:#365476;line-height:1.55}
+.sky-funds{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:1.14em}
+.sky-funds b{color:#86500b;background:#ffedb6;border-radius:24px;padding:5px 16px}
+.sky-options{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+.sky-options>div{display:grid;align-content:start;justify-items:center;gap:7px;background:white;border:2px solid #bfd7ec;border-radius:14px;overflow:hidden;padding-bottom:14px}
+.sky-options canvas{width:100%;height:clamp(94px,14vh,170px);object-fit:contain;image-rendering:pixelated;background:linear-gradient(#a1d7fc,#e1f6ff 80%,#9add96 80%,#80c693)}
+.sky-options .sky-won{border-color:#09826e;background:#e1fff1;color:#095143}
+.sky-options strong{font-size:1.15em}
+.sky-ballot button.primary{background:#1555a6;color:white;border:0;padding:12px 16px;border-radius:12px;cursor:pointer;font-weight:bold}
+.sky-ballot button.primary:hover{background:#103f7a}

@@ -24,10 +24,10 @@ test('construction counts each day once and keeps past unlocks even if reopened'
  const d='2026-04-16',rows=[['天空書屋','150',''],['櫻花亭','50',''],['星空觀測站','300','']];
  const progress=daily=>g.skyProgress_(daily,10,rows,d);
  const a=progress([[d,5,6],[d,6,6],['2026-04-17',6,6]]);
- assert.equal(a.points,60);assert.equal(a.buildings[0].fresh,true);
+ assert.equal(a.points,60);assert.equal(a.buildings[0].fresh,false);
  assert.equal(a.buildings[1].date,'');rows[1][2]=d;
  assert.equal(progress([]).buildings[0].date,d);
- assert.equal(progress([['2026-04-10',10,10],[d,5,5]]).buildings[1].fresh,true);
+ assert.equal(progress([['2026-04-10',10,10],[d,5,5]]).buildings[1].fresh,false);
 });
 test('class, exams and quiet hours disable animation, breaks allow campus',()=>{
  for(const s of [{period:true},{name:'午休'},{scene:'上課'},{name:'早自習'}])assert(g.skyClassTime(s));
@@ -70,4 +70,35 @@ test('variable rosters retain every student and avoid incomplete basketball team
   assert.equal(places.length,n);
   assert([0,4].includes(places.filter(p=>p.kind==='ball').length));
  }
+});
+const election=(seats=['01','02','03'])=>{
+ const ctx=vm.createContext({});vm.runInContext(readFileSync(new URL('../Code.gs',import.meta.url),'utf8'),ctx);
+ ctx.routineDigest_=JSON.stringify;
+ const ledger=[],config=['一','開放','','2',''],rows=[['櫻花亭','50',''],['天空書屋','150',''],['星空觀測站','300','']];
+ function run(seat,choice,points=60,version=run.version){
+   const w=ctx.skyProgress_([],10,rows,'2026-12-23');w.points=points;
+   const result=ctx.skyElection_(w,seats,config,ledger,'2026-12-23 12:00:00',seat,choice===undefined?null:{choice,version});
+   if(result.write)ledger[result.index<0?ledger.length:result.index]=result.write;
+   run.version=result.vote.version;
+   return result.vote;
+ }
+ run();return {run,config,rows};
+};
+test('one authenticated seat per round, private totals and stable prices',()=>{
+ const {run,rows}=election();
+ assert.throws(()=>run('04',0));assert.throws(()=>run('01',3));assert.throws(()=>run('01',0,60,'stale'));
+ const a=run('01',1);assert.equal(a.cast,1);assert.ok(!('votes' in a.options[0]));
+ assert.throws(()=>run('01',2));rows[1][1]='10';
+ run('02',0);const b=run('03',1);assert.equal(b.status,'集資中');assert.equal(b.options[1].votes,2);
+ assert.equal(run(null,undefined,180).balance,30);
+ assert.equal(run(null,undefined,180).spent,150);
+});
+test('ties, quorum, pause, deadline and subsequent rounds',()=>{
+ const {run,config}=election();
+ config[1]='暫停';assert.throws(()=>run('01',0));config[1]='開放';
+ run('01',0);run('02',1);config[1]='開票';assert.equal(run().status,'平手');
+ config[0]='二';config[2]='2026-12-23 12:00';config[1]='開放';assert.equal(run().status,'未達門檻');
+ config[0]='三';config[2]='';config[4]='櫻花亭';run();assert.throws(()=>run('01',2));
+ run('01',0);run('02',0);config[1]='開票';assert.equal(run().balance,10);
+ config[0]='四';config[1]='開放';config[4]='';assert.equal(run().options.length,2);
 });

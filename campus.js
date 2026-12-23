@@ -1,5 +1,5 @@
 // Shared classroom screen. Credentials live only for the open dialog.
-function campusDesk(student=false){
+function campusDesk(student=false,initial=''){
   const box=document.createElement('dialog');
   box.className='work-dialog campus-desk';
   box.setAttribute('aria-label',student?'我的任務':'班務工作台');
@@ -14,13 +14,13 @@ function campusDesk(student=false){
   form.secret.placeholder=student?'學生密碼':'教師或幹部通行碼';
   form.secret.setAttribute('aria-label',form.secret.placeholder);
   status.textContent='閒置兩分鐘會自動登出，離開前請按登出。';
-  let auth={},data,timer,active='',busy=false,dirty=false;
+  let auth={},data,timer,active=initial,busy=false,dirty=false;
   const idle=()=>{clearTimeout(timer);timer=setTimeout(()=>box.close(),120000)};
   box.onpointerdown=box.onkeydown=idle;
   q('#cdExit').onclick=()=>box.close();
   box.onclose=()=>{
     clearTimeout(timer);box.remove();auth={};data=null;
-    if(dirty&&document.getElementById('workDesk').offsetParent)document.getElementById('homeRefresh').click();
+    if(dirty&&(document.getElementById('workDesk').offsetParent||document.getElementById('skyHome')?.offsetParent))document.getElementById('homeRefresh').click();
   };
   const node=(tag,text,cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n};
   function button(label,fn,cls=''){
@@ -126,6 +126,7 @@ function campusDesk(student=false){
     nav.replaceChildren();body.replaceChildren();
     const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
     if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,look=>run('avatar',{look}))]);
+    if(student&&data.vote&&window.SkyCampus)tabs.splice(1,0,['建設投票',()=>SkyCampus.ballotView(body,data.vote,choice=>run('vote',{choice,version:data.vote.version}))]);
     if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));

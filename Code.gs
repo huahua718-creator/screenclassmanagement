@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.22.5';
+const CLASS_RELEASE_ = '2026.12.23.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1838,7 +1838,9 @@ function campusTabs_(tab,ss){
   create('自主紀錄',['日期','座號','工作代碼','項目','時間']);
   create('班務日結',['日期','完成','工作總數','幹部完成','幹部任務']);
   create('校園角色',['座號','髮型','髮色','膚色','服裝','配件','更新時間']);
-  create('校園建設',['建築','累計班務點數','解鎖日期'],[['櫻花亭','50',''],['天空書屋','150',''],['星空觀測站','300','']]);
+  create('建設投票',['輪次（新輪請改名）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低參與票數','候選建築（逗號分隔，空白為全部）'],[['第 1 輪','開放','','1','']]);
+  create('建設票箱',['輪次','候選與造價','已投座號','櫻花亭','天空書屋','星空觀測站','狀態','當選','支出','落成日','開票時間']);
+  create('校園建設',['建築','建設造價','解鎖日期'],[['櫻花亭','50',''],['天空書屋','150',''],['星空觀測站','300','']]);
   create('班級週報',['週一','作業完成','應交','曾缺交','已補交','班務完成','已記錄任務','成長點數','更新日','幹部完成','幹部任務']);
 }
 function campusRead_(ss,name,width){return classRows_(ss.getSheetByName(name),width)}
@@ -1980,15 +1982,115 @@ function skyProgress_(daily,rate,rows,today){
     const index=rows.findIndex(row=>row[0]===name);
     const [,cost,date]=rows[index]||[];
     if(!Number.isSafeInteger(+cost)||+cost<1)throw Error('請檢查校園建設門檻');
-    return {id,name,index,cost:+cost,date:date||(points>=+cost?today:''),fresh:!date&&points>=+cost};
+    return {id,name,index,cost:+cost,date:date||'',fresh:false};
   });
   return {points,buildings:buildings.sort((a,b)=>a.cost-b.cost)};
+}
+
+// A row is one ballot box. Persist the sorted list of used seats and aggregate
+// counts together under the class script lock, never an individual choice.
+function skyElection_(world,roster,config,history,now,seat,ballot){
+  const [name,mode,until,minimum,allowed]=config;
+  const voters=new Set(roster);
+  if(!name||name.length>50||/^[=+\-@]/.test(name)||!['開放','暫停','開票'].includes(mode))
+    throw Error('請檢查建設投票 A2、B2');
+  if(until&&(!/^\d{4}-\d\d-\d\d ([01]\d|2[0-3]):[0-5]\d$/.test(until)||workDate_(until.slice(0,10))!==until.slice(0,10)))
+    throw Error('截止時間請填 yyyy-MM-dd HH:mm');
+  if(!Number.isSafeInteger(+minimum)||+minimum<1)throw Error('最低票數至少 1 票');
+  if(voters.size!==roster.length)throw Error('請先修正重複座號');
+  const list=world.buildings,byId=id=>list.find(b=>b.id===id);
+  const earned=world.points;
+  let spent=0,index=-1,pending=-1;
+  const ids=new Set();
+  history.forEach((r,i)=>{
+    if(!r[0])return;
+    if(ids.has(r[0])||!Number.isSafeInteger(+r[8])||+r[8]<0)throw Error('請檢查建設票箱紀錄');
+    ids.add(r[0]);
+    if(r[0]===name)index=i;
+    if(r[6]==='集資中')pending=i;
+    if(r[6]==='已落成'){
+      const b=list.find(b=>b.name===r[7]);
+      if(!b||!r[9])throw Error('請檢查落成紀錄');
+      spent+=+r[8];
+      if(!b.date){b.date=r[9];b.fresh=true}
+    }
+  });
+  if(pending>=0)index=pending;
+  else if(index<0&&history.some(row=>row[6]==='投票中'))throw Error('請先恢復原輪次並開票');
+  const selections=(allowed||'').split(/[,，、]/).map(v=>v.trim()).filter(Boolean);
+  if(index<0&&selections.some(v=>!list.some(b=>b.name===v)))throw Error('請檢查建設投票候選名稱');
+  const options=index>=0?JSON.parse(history[index][1]):list.filter(b=>!b.date&&(!selections.length||selections.includes(b.name))).map(b=>[b.id,b.cost]);
+  const row=index>=0?history[index].slice():[name,JSON.stringify(options),'','0','0','0','投票中','','0','',''];
+  const used=new Set(row[2].split(',').filter(Boolean));
+  const counts=row.slice(3,6).map(Number);
+  if(counts.some(n=>!Number.isSafeInteger(n)||n<0)||counts.reduce((a,b)=>a+b,0)!==used.size)
+    throw Error('請檢查建設票箱票數');
+  const version=routineDigest_([row[0],options]);
+  const closed=mode==='開票'||!!until&&now.slice(0,16)>=until;
+  const eligible=()=>roster.length>0&&roster.every(s=>used.has(s));
+  const open=()=>roster.length>0&&row[6]==='投票中'&&mode==='開放'&&!closed&&options.length>0&&!eligible();
+  let changed=false;
+  if(ballot){
+    if(!seat||!voters.has(seat))throw Error('請使用學生帳號投票');
+    if(ballot.version!==version)throw Error('輪次或候選已變更，請更新');
+    if(used.has(seat))throw Error('本輪已投票，每人限投一票');
+    if(!open())throw Error('目前未開放投票');
+    if(!options.some(([id])=>id===ballot.choice)||byId(ballot.choice)?.date)throw Error('請選擇本輪候選建築');
+    used.add(seat);
+    counts[ballot.choice]++;
+    row[2]=[...used].sort().join(',');
+    row.splice(3,3,...counts.map(String));
+    changed=true;
+  }
+  if(row[6]==='投票中'&&options.length&&(closed||eligible())){
+    const top=Math.max(...counts);
+    const winners=options.filter(([id])=>counts[id]===top);
+    row[10]=now;
+    if(used.size<+minimum)row[6]='未達門檻';
+    else if(winners.length!==1)row[6]='平手';
+    else{
+      row[6]='集資中';
+      row[7]=byId(winners[0][0]).name;
+    }
+    changed=true;
+  }
+  const winner=options.find(([id])=>byId(id).name===row[7]);
+  if(row[6]==='集資中'){
+    if(!winner||byId(winner[0]).date)throw Error('請檢查集資紀錄');
+    if(earned-spent>=winner[1]){
+      const b=byId(winner[0]);
+      row[6]='已落成';row[8]=String(winner[1]);row[9]=now.slice(0,10);
+      b.date=row[9];b.fresh=true;spent+=winner[1];changed=true;
+    }
+  }
+  const status=row[6]==='投票中'?(!options.length?'無候選':mode==='暫停'?'已暫停':'投票中'):row[6];
+  const vote={name:row[0],status,until,minimum:+minimum,version,total:roster.length,cast:used.size,
+    earned,spent,balance:Math.max(0,earned-spent),open:open(),winner:row[7],
+    options:options.map(([id,cost])=>({id,name:byId(id).name,cost,...(row[10]?{votes:counts[id]}:{})}))};
+  return {vote,used,index,write:changed?row:null};
+}
+
+function skyBallot_(c,world,seat='',ballot=null){
+  const sheet=c.ss.getSheetByName('建設票箱');
+  const history=classRows_(sheet,11);
+  const config=c.ss.getSheetByName('建設投票').getRange('A2:E2').getDisplayValues()[0].map(s=>s.trim());
+  const now=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
+  const result=skyElection_(world,c.seats,config,history,now,seat,ballot);
+  if(result.write){
+    const row=result.index<0?sheet.getLastRow()+1:result.index+2;
+    sheet.getRange(row,1,1,11).setNumberFormat('@').setValues([result.write]);
+    SpreadsheetApp.flush();
+  }
+  const buildings=c.ss.getSheetByName('校園建設');
+  for(const b of world.buildings)if(b.fresh)buildings.getRange(b.index+2,3).setNumberFormat('@').setValue(b.date);
+  world.vote=result.vote;
+  c.voted=result.used;
 }
 function skyWorld_(c,daily,state){
   if(c.cfg['浮空校園']==='關閉')return null;
   const sheet=c.ss.getSheetByName('校園建設');
   const world=skyProgress_(daily,c.num('班務點數',10),classRows_(sheet,3),c.today);
-  for(const b of world.buildings)if(b.fresh)sheet.getRange(b.index+2,3).setNumberFormat('@').setValue(c.today);
+  try{skyBallot_(c,world)}catch(e){world.voteError=String(e.message).slice(0,80)}
   const looks=new Map(campusRead_(c.ss,'校園角色',6).map(r=>[campusSeat_(r[0]),r]));
   world.avatars=c.seats.map(s=>skyReadLook_(s,looks.get(s)));
   const duty=state.days.find(d=>d.date===c.today);
@@ -2094,7 +2196,10 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   const issues=ss.getSheetByName('異常回報'),items=state.routine.items;
   const op=input.op||'read';
   if(op!=='read'&&input.day!==today)throw Error('日期已更新，請重新登入');
-  if(op==='avatar'&&seat&&state.sky){
+  if(op==='vote'){
+    if(!seat||!state.sky)throw Error('請使用學生帳號投票');
+    skyBallot_(c,state.sky,seat,{version:input.version,choice:input.choice});
+  }else if(op==='avatar'&&seat&&state.sky){
     out.avatar=skyStudent_(ss,seat,input.look,stamp);
   }else if(op==='report'){
     if(!out.canReport||!['設備','掃具','作業','班務','其他'].includes(input.category))throw Error('請確認回報類型');
@@ -2133,6 +2238,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
       return {date:w.date,title:w.title,status,returning:status==='請假'&&w.date<today,
         remind:status==='未交'&&Date.parse(today)-Date.parse(w.date)>=num('缺交提醒天數',1)*86400000};
     }).filter(w=>w.date>=today||['請假','未交','補交待確認','未登記'].includes(w.status));
+    if(state.sky?.vote)out.vote={...state.sky.vote,voted:c.voted.has(seat)};
     out.tomorrow=state.campus.tomorrow;
     if(state.sky&&!out.avatar)out.avatar=skyStudent_(ss,seat);
     out.legacy=campusRead_(ss,'Missing_Items',5).filter(r=>r[4]==='未繳'&&campusSeat_(r[2])===seat&&!r[3].startsWith('【收件】')).map(r=>r[3]);
