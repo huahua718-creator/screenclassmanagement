@@ -31,6 +31,7 @@ function initRoutines(sync) {
     const [day,time]=local.format(new Date()).split(' ');
     const [h,m,s]=time.split(':').map(Number);
     if(day!==state.today){
+      window.SkyCampus?.hide();
       el('nowTitle').textContent='更新今日作息中';
       el('periodLeft').textContent=el('nextLesson').textContent='';
       el('workTabs').inert=list.inert=true;
@@ -39,6 +40,7 @@ function initRoutines(sync) {
     }
     const {slots,off,items,errors}=state.routine;
     const {current,next,name,timer,group}=schoolMoment(slots,h*3600+m*60+s);
+    window.SkyCampus?.tick(state,current,next,time,failed);
     el('nowTitle').textContent=off?'週末休息':current?title(current):name;
     el('periodLeft').textContent=timer;
     el('nextLesson').textContent=failed?'同步中斷，請按更新':errors[0]||
@@ -103,7 +105,8 @@ function initRoutines(sync) {
   function update(data,message){
     state=data;failed=false;
     el('routineHome').hidden=!data.routine&&!data.routineError;
-    el('routineError').textContent=data.routineError||data.campusError||'';
+    el('routineError').textContent=data.routineError||data.campusError||data.skyError||'';
+    if(!data.routine||!data.sky)window.SkyCampus?.hide();
     el('routineBody').hidden=!data.routine;
     if(!data.routine){if(panel.open)panel.close();return;}
     el('workTabs').replaceChildren(...groups.map(group=>{

@@ -1102,6 +1102,8 @@
 <script defer src="homework.js"></script>
 <link rel="stylesheet" href="campus.css">
 <script defer src="campus.js"></script>
+<link rel="stylesheet" href="sky.css">
+<script defer src="sky.js"></script>
 </head>
 <body>
 
@@ -1225,6 +1227,28 @@
 
   <!-- 大屏端畫面 -->
   <main id="mainScreen" class="home" style="display:none;">
+    <section id="skyHome" hidden aria-label="天空校園">
+      <div id="skyScene">
+        <canvas id="skyActors" width="1536" height="1024" aria-label="校園漫步"></canvas>
+        <div id="skyBrand">天空校園 <span id="skyClass"></span></div>
+        <button id="skyBuild"><span id="skyTarget"></span><progress id="skyMeter"></progress></button>
+        <button id="skySimple">簡潔模式</button>
+        <button id="skyMotion" aria-label="暫停校園動畫">Ⅱ</button>
+      </div>
+      <aside id="skyInfo">
+        <div><b id="skyTime"></b><span id="skyDate"></span></div>
+        <button id="skyPeriod"></button>
+        <button id="skyWork"><strong>作業收取</strong><span id="skyProgress"></span></button>
+        <button id="skyDuty"><strong>今日值日生</strong><span id="skyTeam"></span></button>
+        <button id="skyNotices"><strong>班級提醒</strong><span id="skyNote"></span></button>
+      </aside>
+      <nav aria-label="校園工具">
+        <button id="skyMe">🎒 我的任務</button><button id="skyDesk">🛡️ 幹部中心</button>
+        <button id="skyCollect">📚 作業收取</button><button id="skyPlan">📅 課表班務</button>
+        <button id="skyWrite">✏️ 寫字板</button><button id="skyMore">🧰 工具箱</button>
+      </nav>
+    </section>
+    <dialog id="skyDialog" class="work-dialog"><header><b></b><button onclick="this.closest('dialog').close()">關閉 ×</button></header><section></section></dialog>
     <section id="classHome" aria-label="班級首頁">
       <section class="day-panel">
         <div class="day-clock"><time id="homeTime"></time><span id="homeDay"></span></div>
@@ -1238,6 +1262,7 @@
         <div hidden id="campusBar"><select aria-label="情境切換" onchange="campusSelection=this.value"><option value="">自動</option><option>收件</option><option>課前</option><option>值日</option><option>午休</option><option>放學</option><option>成長</option></select><span id="campusScene"></span><button onclick="campusDesk()">工作台</button></div>
         <div class="day-heading">
           <h2 id="homeTitle">今日任務</h2>
+          <button hidden id="skyReturn">天空校園</button>
           <button id="homeRefresh" onclick="refreshHomeTasks()">↻ 更新</button>
         </div>
         <div id="homeTasks" tabindex="0" aria-labelledby="homeTitle">正在讀取任務…</div>

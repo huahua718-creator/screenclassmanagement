@@ -125,6 +125,7 @@ function campusDesk(student=false){
   function draw(){
     nav.replaceChildren();body.replaceChildren();
     const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
+    if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,look=>run('avatar',{look}))]);
     if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));

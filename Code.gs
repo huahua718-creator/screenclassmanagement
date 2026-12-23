@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.22.4';
+const CLASS_RELEASE_ = '2026.12.22.5';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1837,6 +1837,8 @@ function campusTabs_(tab,ss){
   create('異常回報',['時間','類型','說明','回報人','狀態','處理時間','編號']);
   create('自主紀錄',['日期','座號','工作代碼','項目','時間']);
   create('班務日結',['日期','完成','工作總數','幹部完成','幹部任務']);
+  create('校園角色',['座號','髮型','髮色','膚色','服裝','配件','更新時間']);
+  create('校園建設',['建築','累計班務點數','解鎖日期'],[['櫻花亭','50',''],['天空書屋','150',''],['星空觀測站','300','']]);
   create('班級週報',['週一','作業完成','應交','曾缺交','已補交','班務完成','已記錄任務','成長點數','更新日','幹部完成','幹部任務']);
 }
 function campusRead_(ss,name,width){return classRows_(ss.getSheetByName(name),width)}
@@ -1945,6 +1947,55 @@ function permitTask_(item,op,role,staff){
   }else if(item.review!=='教師'&&(!item.review||item.review==='自主'||staff&&[staff[0],staff[1]].includes(item.review)))return;
   throw Error('請由指定幹部或教師操作');
 }
+function skyLook_(parts){
+  const limits=[4,6,4,6,5];
+  if(!Array.isArray(parts)||parts.length!==limits.length||
+    !limits.every((limit,i)=>Number.isInteger(parts[i])&&parts[i]>=0&&parts[i]<limit))throw Error('請重新選擇造型');
+  return parts;
+}
+function skyStudent_(ss,seat,look,stamp){
+  const sheet=ss.getSheetByName('校園角色'),rows=classRows_(sheet,7);
+  const i=rows.findIndex(r=>campusSeat_(r[0])===seat);
+  if(stamp){
+    skyLook_(look);
+    sheet.getRange(i<0?rows.length+2:i+2,1,1,7).setNumberFormat('@').setValues([[seat,...look,stamp]]);
+    return look;
+  }
+  return skyReadLook_(seat,rows[i]);
+}
+function skyReadLook_(seat,row){
+  if(row){
+    try{return skyLook_(row.slice(1,6).map(Number))}catch(e){}
+  }
+  const n=Number(seat);
+  return [n%4,n%6,(n*3)%4,(n*5)%6,n%5];
+}
+function skyProgress_(daily,rate,rows,today){
+  const unique=new Map();
+  for(const [date,count,total] of daily){
+    if(date<=today&&/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isInteger(+count)&&+count>=0&&+count<=+total)unique.set(date,+count);
+  }
+  const points=[...unique.values()].reduce((a,b)=>a+b,0)*rate;
+  const buildings=['櫻花亭','天空書屋','星空觀測站'].map((name,id)=>{
+    const index=rows.findIndex(row=>row[0]===name);
+    const [,cost,date]=rows[index]||[];
+    if(!Number.isSafeInteger(+cost)||+cost<1)throw Error('請檢查校園建設門檻');
+    return {id,name,index,cost:+cost,date:date||(points>=+cost?today:''),fresh:!date&&points>=+cost};
+  });
+  return {points,buildings:buildings.sort((a,b)=>a.cost-b.cost)};
+}
+function skyWorld_(c,daily,state){
+  if(c.cfg['浮空校園']==='關閉')return null;
+  const sheet=c.ss.getSheetByName('校園建設');
+  const world=skyProgress_(daily,c.num('班務點數',10),classRows_(sheet,3),c.today);
+  for(const b of world.buildings)if(b.fresh)sheet.getRange(b.index+2,3).setNumberFormat('@').setValue(c.today);
+  const looks=new Map(campusRead_(c.ss,'校園角色',6).map(r=>[campusSeat_(r[0]),r]));
+  world.avatars=c.seats.map(s=>skyReadLook_(s,looks.get(s)));
+  const duty=state.days.find(d=>d.date===c.today);
+  world.team=(duty?.assigned||[]).map(label=>world.avatars[c.seats.indexOf(campusSeat_(label))]||null);
+  world.title=String(c.ss.getSheetByName('Students').getRange('A1').getDisplayValue()).slice(0,18);
+  return world;
+}
 function campusWeek_(c,state,works){
   const {ss,today,num}=c;
   const daily=ss.getSheetByName('班務日結'),past=classRows_(daily,5);
@@ -1965,6 +2016,7 @@ function campusWeek_(c,state,works){
   const points=sum(days,1)*num('班務點數',10)+sum(work,'late')*num('補交點數',5);
   const row=[week,sum(work,'done'),sum(work,'total'),sum(work,'missing'),sum(work,'late'),sum(days,1),sum(days,2),points,today,sum(days,3),sum(days,4)];
   update(sheet,weeks,row);
+  try{state.sky=skyWorld_(c,past,state)}catch(e){state.skyError=String(e.message||e)}
   return {row,points,goal:num('共同目標',100),reward:c.cfg['共同獎勵']||''};
 }
 function campusHome_(state,c,works,week){
@@ -2042,7 +2094,9 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   const issues=ss.getSheetByName('異常回報'),items=state.routine.items;
   const op=input.op||'read';
   if(op!=='read'&&input.day!==today)throw Error('日期已更新，請重新登入');
-  if(op==='report'){
+  if(op==='avatar'&&seat&&state.sky){
+    out.avatar=skyStudent_(ss,seat,input.look,stamp);
+  }else if(op==='report'){
     if(!out.canReport||!['設備','掃具','作業','班務','其他'].includes(input.category))throw Error('請確認回報類型');
     campusAppend_(issues,[[stamp,input.category,workTitle_(input.note),role,'待處理','',Utilities.getUuid()]]);
   }else if(op==='resolve'&&teacher){
@@ -2080,6 +2134,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
         remind:status==='未交'&&Date.parse(today)-Date.parse(w.date)>=num('缺交提醒天數',1)*86400000};
     }).filter(w=>w.date>=today||['請假','未交','補交待確認','未登記'].includes(w.status));
     out.tomorrow=state.campus.tomorrow;
+    if(state.sky&&!out.avatar)out.avatar=skyStudent_(ss,seat);
     out.legacy=campusRead_(ss,'Missing_Items',5).filter(r=>r[4]==='未繳'&&campusSeat_(r[2])===seat&&!r[3].startsWith('【收件】')).map(r=>r[3]);
   }else{
     out.tasks=items.filter(t=>teacher||staff&&t.owner.split('、').includes(staff[1])||
