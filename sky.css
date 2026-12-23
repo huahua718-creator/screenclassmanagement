@@ -69,3 +69,32 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 .sky-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 #skyDialog .sky-actions button{flex:1;min-width:155px;color:#14294c;background:#e9f5ff;border-radius:10px}
 #skyDialog .sky-actions button:first-child{background:#ffdb81}
+/* Isolate the animated canvas from the large static campus art on UHD screens. */
+#skyActors{image-rendering:pixelated;transform:translateZ(0);contain:strict}
+#skyScene[data-season]::before{content:"";position:absolute;inset:0;pointer-events:none}
+#skyScene[data-season="冬"]::before{background:linear-gradient(160deg,#bddfff42,#99d7ff0d)}
+#skyScene[data-season="秋"]::before{background:linear-gradient(150deg,#ffa02e5e,#ff77751a)}
+#skyScene[data-season="夏"]::before{background:linear-gradient(130deg,#fff98c33,#4affcb16)}
+#skyHome #skyScene #skyCity{position:absolute;left:2%;bottom:3%;font-size:clamp(15px,1.35vw,32px);font-weight:900;color:#ffebaf;background:#143361;border-color:#ffe2a2}
+#skyDialog:has(.city-page){width:min(1180px,94vw,137vh);padding:clamp(10px,1.3vw,24px);background:#122744;color:white;border:2px solid #8abadd}
+#skyDialog:has(.city-page) header{box-shadow:none;background:transparent;padding:0 0 10px}
+.city-nav,.city-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#skyDialog .city-nav button,#skyDialog .city-foot button,#skyDialog .city-cards button{margin:0;border:none;box-shadow:none;font-weight:bold;font-size:clamp(14px,1.1vw,24px);line-height:1.25;padding:10px 15px;border-radius:10px;background:#274569;color:#edfaff}
+#skyDialog .city-nav button{flex:1}
+#skyDialog .city-nav .chosen,#skyDialog .city-foot button,#skyDialog .city-cards button{background:#ffdb82;color:#132544}
+.city-page{font-size:clamp(15px,1.2vw,26px);border-radius:14px;overflow:hidden;background:#e5f3ff;color:#183855}
+.city-field{position:relative}
+.city-page canvas{width:100%;display:block;image-rendering:pixelated}
+#skyDialog .city-pin{position:absolute;transform:translate(-50%,-50%);margin:0;white-space:nowrap;font-size:clamp(11px,min(1.12vw,2.1vh),24px);line-height:1.2;border-radius:22px;padding:.38em .75em;color:#fff;background:#284362ea;border:2px solid #c3e7ff;box-shadow:0 3px 0 #1b304977}
+#skyDialog .city-pin.live{background:#096958;border-color:#c3ffcc}
+#skyDialog .city-pin.picked{background:#ffe399;color:#142441;border-color:white}
+.city-foot span{flex:1;font-weight:bold;font-size:clamp(14px,1.1vw,24px)}
+.city-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px;padding:16px;text-align:center}
+.city-cards>div{background:white;border-radius:14px;padding:12px}
+.city-cards canvas{max-height:26vh;object-fit:contain;background:linear-gradient(#8fcdff,#effaff 88%,#91c678 88%);margin-bottom:10px}
+.city-line,.city-event{display:grid;grid-template-columns:1.3fr 1.4fr 1fr 1fr;align-items:center;padding:20px;gap:14px;border-bottom:1px solid #b4d5f4}
+.city-line b,.city-event b{color:#09715e}
+.city-line progress{width:100%;accent-color:#07856b}
+.city-event{grid-template-columns:1fr .6fr 2fr 1fr}
+.city-event:nth-child(odd),.city-line:nth-child(odd){background:#f6fbff}
+@media(max-width:760px){#skyHome #skyScene #skyCity{left:2%;top:22%;bottom:auto;font-size:13px}.city-line,.city-event{grid-template-columns:1fr 1fr}#skyDialog .city-pin{padding:.25em;font-size:10px}}

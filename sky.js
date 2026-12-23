@@ -106,6 +106,7 @@ function skyProject(world){
   return {...b,percent,stage:percent<30?0:percent<70?1:2};
 }
 // Match by interest after rotating the roster each break. One queue per door.
+function skyCapacity(b){return 4+2*((b?.level||1)-1)}
 function skyAssign(world,offset){
   const built=world.buildings.filter(b=>b.date).map(b=>b.id);
   const n=world.avatars.length,places=skyPlaces(n,built);
@@ -137,7 +138,8 @@ function skyAssign(world,offset){
       queues[id].push(p);
     }
     queues.forEach((queue,id)=>queue.forEach((p,i)=>{
-      p.visit={id,chair:Math.floor(i/Math.ceil(queue.length/4)),group:i%Math.ceil(queue.length/4),groups:Math.ceil(queue.length/4)};
+      const groups=Math.ceil(queue.length/skyCapacity(world.buildings.find(b=>b.id===id)));
+      p.visit={id,chair:Math.floor(i/groups),group:i%groups,groups};
     }));
   }
   return places;
@@ -355,10 +357,18 @@ function createSkyCampus(){
     button.onclick=()=>save(look.slice(),preference===undefined?undefined:select.value);options.append(button);redraw();
   }
   // Draw each building on its own plot with crisp stepped roof edges.
-  function building(g,id,x,y){
+  function building(g,id,x,y,b={}){
     g.save();g.translate(x,y);g.scale(4,4);
     const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
-    const roof=['#b33748','#107785','#414f95'][id];
+    const roof=({木造:'#9e5535',學院:'#9e2e4e',玻璃:'#108bad',魔法:'#8334b5'})[b.style]||['#b33748','#107785','#414f95'][id];
+    if(b.level>=2)for(const side of [-1,1]){
+      const a=side*25;
+      r(a-6,-23,12,20,ink);r(a-5,-21,10,17,b.style==='玻璃'?'#78e4ff':'#ffdd99');
+      r(a-3,-18,6,11,'#305483');r(a-2,-17,3,8,'#88edff');
+      r(a-7,-25,14,5,roof);
+      if(b.level>=3)for(let j=0;j<10;j++)r(a-6+Math.floor(j/2),-25-j,12-j,1,roof);
+      if(b.level>=4){r(a,-41,1,9,ink);r(a,-41,6,4,'#ffda52')}
+    }
     r(-29,-3,60,6,'#34306455');r(-24,-6,48,6,'#453a55');r(-24,-6,48,3,'#fff1c5');
     r(-19,-30,38,24,ink);r(-17,-29,34,22,id?'#ffebbd':'#914854');
     for(let i=-16;i<=14;i+=8){
@@ -394,10 +404,11 @@ function createSkyCampus(){
     if(b.id===2){
       for(let j=0;j<10;j++)r(x-86+j*8,y+6+j*6,172-j*16,7,j%2?'#635371':'#9e92b4');
     }
-    building(ctx,b.id,x,y);
+    building(ctx,b.id,x,y,b);
     const door=visitors.some(a=>a.phase!=='inside'&&(a.u>4&&a.u<24));
     if(door){r(x-16,y-90,32,66,ink);r(x-11,y-83,22,59,'#ffcf76')}
     for(const a of visitors)if(a.phase==='inside'){
+      if(a.chair>=4)continue;
       const wx=x+[-60,-34,34,60][a.chair];
       r(wx-12,y-91,24,44,'#ffdb8d');
       ctx.save();ctx.beginPath();ctx.rect(wx-12,y-91,24,44);ctx.clip();
@@ -508,6 +519,13 @@ function createSkyCampus(){
         }
       }
     }
+    const b=world.buildings.find(b=>b.id===id);
+    if(b.level>=2){
+      r(102,80,156,10,wood);r(102,80,156,3,trim);
+      for(const a of guests)if(a.chair>=4)avatar(g,a.look,180+(a.chair-4-(skyCapacity(b)-5)/2)*24,80,1.15,a.chair%2?-1:1,{...a,kind:id===1?'read':'talk'});
+      if(b.level>=3)for(let x of [98,254]){r(x,74,9,9,'#c85545');r(x-3,67,14,9,'#479b59')}
+      if(b.level===4)for(let i=0;i<13;i++)r(105+i*12,85,4,3,Math.sin(t*2+i)>0?'#fff7a1':'#f59db7');
+    }
     if(garden)for(let j=0;j<30;j++)r((j*49+t*7)%360,(j*19+t*12)%200,3,2,'#ffdcf1');
   }
   function portrait(g,b,t){
@@ -539,14 +557,14 @@ function createSkyCampus(){
       if(animTime-start>=10)openRoom(b);
     }else{
       room(g,b.id,guests);
-      const text=['賞花午茶','書香時光','星空探索'][b.id]+'　｜　'+guests.length+' / 4 人在館內';
+      const text=['賞花午茶','書香時光','星空探索'][b.id]+'　｜　'+guests.length+' / '+skyCapacity(b)+' 人在館內';
       if(status.textContent!==text)status.textContent=text;
     }
   }
   function openRoom(b,celebrate=false){
     focus?.audio?.close().catch(()=>{});
     if(!panel.open)dialog('',[]);
-    panel.querySelector('b').textContent=celebrate?world.title+' · '+b.name+'落成！':b.name+' · 建築特寫';
+    panel.querySelector('b').textContent=celebrate?world.title+' · '+b.name+'落成！':b.name+' · 建築特寫'+(b.style?'　Lv.'+b.level+' '+b.style:'');
     const body=panel.querySelector('section'),canvas=document.createElement('canvas');
     canvas.width=360;canvas.height=200;canvas.className='sky-room';
     const status=document.createElement('strong'),bar=document.createElement('div');
@@ -590,7 +608,7 @@ function createSkyCampus(){
       const [x,y]=skyPlots[b.id],btn=document.createElement('button');
       btn.className='sky-door';btn.style.left=x/15.36+'%';btn.style.top=y/10.24+'%';
       const label=document.createElement('span');
-      label.textContent=b.date?b.name+' ›':b.name+' '+project.percent+'%';
+      label.textContent=b.date?b.name+(b.level>1?' Lv.'+b.level:'')+' ›':b.name+' '+project.percent+'%';
       btn.append(label);scene.append(btn);
       btn.onclick=()=>b.date?openRoom(b):el('skyBuild').click();
     }
@@ -601,13 +619,19 @@ function createSkyCampus(){
       if(!localStorage.getItem(key))festival={b,key};
     }
   }
+  const city=createCity({panel,dialog,avatar,building,getWorld:()=>world,getTime:()=>animTime,openRoom});
   function render(dt){
     animTime+=dt;
+    if(panel.open&&panel.querySelector('.city-page')){city.tick();return}
+    if(panel.open&&focus){
+      cast=actors.map(a=>skyTrip(a,animTime,actors.length));
+      paintFocus();return;
+    }
     ctx.clearRect(0,0,map.width,map.height);
     cast=actors.map(a=>skyTrip(a,animTime,actors.length));
     for(const b of world.buildings)if(b.date)exterior(b,cast.filter(a=>a.id===b.id));
     const project=skyProject(world);
-    if(project)construction(project);
+    if(project&&project.id<3)construction(project);
     paintFocus();
     const players=cast.filter(a=>a.kind==='ball');
     if(players.length===4){
@@ -649,16 +673,30 @@ function createSkyCampus(){
       ctx.moveTo(0,-10);ctx.bezierCurveTo(6,-4,6,4,0,10);
       ctx.moveTo(-6,-8);ctx.bezierCurveTo(-1,-4,-1,4,-6,8);ctx.stroke();ctx.restore();
     }
+    const prizes=world.city?.prizes||[],r=pixel(ctx);
+    if(prizes.includes('花圃'))for(let j=0;j<15;j++)r(370+j*12,840+Math.sin(j)*7,10,12,j%2?'#fa55a3':'#ffe452');
+    if(prizes.includes('噴水池')){
+      r(696,642,92,16,ink);r(700,638,84,13,'#67e7ff');
+      for(let i=0;i<15;i++)r(705+i*5,630-38*Math.sin(i/14*Math.PI)+Math.sin(animTime*3+i)*5,5,10,'#bbf8ff');
+    }
+    if(prizes.includes('彩旗'))for(let j=0;j<12;j++)r(470+j*40,54+Math.sin(j/4)*35,24,25,j%2?'#ffeb61':'#f37a6a');
+    if(prizes.includes('紀念碑')){r(859,839,52,14,ink);r(868,789,34,50,'#d29042');r(873,793,24,38,'#ffdf81')}
+    if(prizes.includes('藏書'))for(let j=0;j<6;j++)r(1092+j*9,747,8,31,j%2?'#2080ab':'#ffa848');
     for(let i=0;i<34;i++){
       const t=animTime*(.5+(i%4)*.12)+i*9;
       const x=(i*113+40*t+Math.sin(t)*30)%1536,y=(i*277+58*t)%1024;
-      ctx.fillStyle=i%2?'#ffb5d9de':'#ffecf8eb';ctx.fillRect(x,y,8,5);ctx.fillRect(x+4,y+4,4,3);
+      ctx.fillStyle=({夏:'#fff39ada',秋:'#ed8022',冬:'#ffffffed'})[world.city?.season]||(i%2?'#ffb5d9de':'#ffecf8eb');ctx.fillRect(x,y,8,5);ctx.fillRect(x+4,y+4,4,3);
     }
   }
   function loop(now){
     frame=0;
     if(paused||root.hidden||document.hidden||!root.offsetWidth){last=0;return}
-    if(now-last>40){render(Math.min(.1,(now-last)/1000));last=now}
+    const interval=1000/24;
+    if(now-last>=interval){
+      const elapsed=now-last;
+      last=now-elapsed%interval;
+      render(elapsed>100 ? .1 : interval/1000);
+    }
     frame=requestAnimationFrame(loop);
   }
   function motion(){
@@ -711,7 +749,10 @@ function createSkyCampus(){
       const won=v.winner===b.name;
       const card=add(cards,'div','',won?'sky-won':'');
       const c=add(card,'canvas','');c.width=300;c.height=250;
-      building(c.getContext('2d'),b.id,150,224);
+      const g=c.getContext('2d');
+      if(b.id<3)building(g,b.id,150,224);
+      else if(b.id<9){g.scale(2.2,2.2);cityArt(g,b.id,68,63,world?.city?.season)}
+      else building(g,Math.floor((b.id-9)/12),150,224,{level:2+Math.floor((b.id-9)%12/4),style:b.name.split('・')[1]});
       add(card,'strong',b.name);
       add(card,'span',b.cost+' 點'+(b.votes==null?'':'　'+b.votes+' 票'));
       if(won)add(card,'b',v.status==='集資中'?'還差 '+(b.cost-v.balance)+' 點':'已落成');
@@ -750,13 +791,13 @@ function createSkyCampus(){
   function populate(state){
     model=state;world=state.sky;
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
-    const key=JSON.stringify([world.avatars,world.preferences,built,oldSlot]);
+    const key=JSON.stringify([world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
     if(key!==shown){
       const n=world.avatars.length,offset=Number(oldSlot.split('-').at(-1))||0;
       actors=skyAssign(world,Math.floor(offset/10));
       shown=key;
     }
-    festival=null;plots(state);render(0);
+    festival=null;plots(state);city.update();scene.dataset.season=world.city?.season||'';render(0);
     el('skyClass').textContent=world.title;
     const next=world.buildings.find(b=>!b.date);
     el('skyMeter').max=next?.cost||1;el('skyMeter').value=next?world.points:1;

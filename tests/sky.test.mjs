@@ -133,3 +133,29 @@ test('construction uses locked ballot cost and student preferences accept only p
  assert.equal(g.skyPreference_('閱讀'),'閱讀');
  assert.throws(()=>g.skyPreference_('=1'));
 });
+test('six bridges and four styles per level, no skipping or double spending',()=>{
+ const ctx=vm.createContext({});vm.runInContext(readFileSync(new URL('../Code.gs',import.meta.url),'utf8'),ctx);
+ ctx.routineDigest_=JSON.stringify;
+ const rows=ctx.cityDefaults_().reverse(),ledger=[];
+ const world={points:1000,buildings:['櫻花亭','天空書屋','星空觀測站'].map((name,id)=>({name,id,date:id===1?'2026-12-01':'',cost:50}))};
+ const round=(name,seat,choice,version)=>{
+   world.projects=ctx.cityPlan_(rows,ledger,world.buildings).projects;
+   const a=ctx.skyElection_(world,['01','02'],[name,'開放','','1',''],ledger,'2026-12-23 10:00:00',seat,seat?{version,choice}:null);
+   if(a.write)ledger[a.index<0?ledger.length:a.index]=a.write;
+   return a.vote;
+ };
+ const v=round('A');assert.equal(v.options.length,12);
+ assert.throws(()=>round('A','01',25,v.version));
+ round('A','01',3,v.version);assert.equal(round('A','02',3,v.version).balance,820);
+ const w=round('B');assert.ok(!w.options.some(o=>o.id===3));
+ round('B','01',23,w.version);assert.equal(round('B','02',23,w.version).balance,700);
+ const z=round('C');assert.equal(world.buildings[1].style,'玻璃');assert.equal(world.buildings[1].level,2);
+ assert.ok(z.options.some(o=>o.id===25));assert.equal(z.spent,300);
+});
+test('weekly missions persist on reopening, award once and exclude future days',()=>{
+ const rows=[['週任務','本週班務','3','花圃'],['累積','累積點數','100','彩旗']];
+ const check=(week,archive)=>g.cityGoals_([['2026-12-22','3'],['2027-01-01','6']],[],rows,archive,week,'2026-12-23',100,[]);
+ const a=check('2026-12-21',[]);assert.equal(a.awards.length,2);assert.equal(a.tasks[0].value,3);
+ assert.equal(check('2026-12-21',a.awards).awards.length,0);
+ assert.equal(check('2026-12-28',a.awards).tasks[0].done,false);
+});
