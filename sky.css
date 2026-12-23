@@ -60,7 +60,7 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 .sky-options strong{font-size:1.15em}
 .sky-ballot button.primary{background:#1555a6;color:white;border:0;padding:12px 16px;border-radius:12px;cursor:pointer;font-weight:bold}
 .sky-ballot button.primary:hover{background:#103f7a}
-#skyScene .sky-door{position:absolute;transform:translate(-50%,-100%);width:13%;height:19%;background:transparent;border-radius:12px;color:#fff;padding:0}
+#skyHome #skyScene button.sky-door{border:0;box-shadow:none;position:absolute;transform:translate(-50%,-100%);width:13%;height:19%;background:transparent;border-radius:12px;color:#fff;padding:0}
 .sky-door span{position:absolute;left:50%;top:0;transform:translate(-50%,-75%);background:#15264aee;color:white;border:2px solid #fff9;border-radius:100px;padding:4px 10px;white-space:nowrap;font-size:clamp(12px,1vw,24px);font-weight:800}
 .sky-door:hover span{background:#136962}
 #skyDialog:has(.sky-room){width:min(1000px,92vw,122vh);background:#162643;color:#fff}
