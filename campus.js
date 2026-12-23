@@ -125,7 +125,7 @@ function campusDesk(student=false,initial=''){
   function draw(){
     nav.replaceChildren();body.replaceChildren();
     const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
-    if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,look=>run('avatar',{look}))]);
+    if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,(look,preference)=>run('avatar',{look,preference}),data.preference)]);
     if(student&&data.vote&&window.SkyCampus)tabs.splice(1,0,['建設投票',()=>SkyCampus.ballotView(body,data.vote,choice=>run('vote',{choice,version:data.vote.version}))]);
     if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
     for(const [label,show] of tabs){

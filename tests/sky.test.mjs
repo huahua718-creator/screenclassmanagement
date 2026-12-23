@@ -102,3 +102,34 @@ test('ties, quorum, pause, deadline and subsequent rounds',()=>{
  run('01',0);run('02',0);config[1]='開票';assert.equal(run().balance,10);
  config[0]='四';config[1]='開放';config[4]='';assert.equal(run().options.length,2);
 });
+test('30 students rotate through real doors with unique chairs and no duplicate actors',()=>{
+ const world={avatars:Array.from({length:30},(_,i)=>[i]),buildings:[0,1,2].map(id=>({id,date:'2026-12-23'})),preferences:['探索','悠閒','閱讀','運動']};
+ const places=g.skyAssign(world,0);
+ assert.equal(places.find(p=>p.index===0).visit.id,2);
+ assert.equal(places.find(p=>p.index===1).visit.id,0);
+ assert.equal(places.find(p=>p.index===2).visit.id,1);
+ assert.equal(places.find(p=>p.index===3).kind,'ball');
+ const seen=new Set();
+ for(let t=0;t<110;t+=.5){
+   const people=places.map(p=>g.skyTrip(p,t,30));
+   assert.equal(new Set(people.map(a=>a.index)).size,30);
+   const inside=people.filter(a=>a.phase==='inside');
+   assert.equal(new Set(inside.map(a=>a.id+':'+a.chair)).size,inside.length);
+   for(const a of people){
+     assert.ok(Number.isFinite(a.x+a.y));
+     if(a.phase)seen.add(a.index+a.phase);
+   }
+ }
+ assert.equal(seen.size,26*3);
+ world.buildings=[];
+ assert.ok(g.skyAssign(world,0).every(a=>!a.visit));
+});
+test('construction uses locked ballot cost and student preferences accept only preset choices',()=>{
+ for(const [balance,stage] of [[0,0],[29,0],[30,1],[69,1],[70,2],[99,2]]){
+   const v={status:'集資中',balance,winner:'天空書屋',options:[{name:'天空書屋',cost:100}]};
+   assert.equal(g.skyProject({vote:v}).stage,stage);
+   v.status='已落成';assert.equal(g.skyProject({vote:v}),null);
+ }
+ assert.equal(g.skyPreference_('閱讀'),'閱讀');
+ assert.throws(()=>g.skyPreference_('=1'));
+});

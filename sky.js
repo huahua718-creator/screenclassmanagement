@@ -96,6 +96,75 @@ function skyBall(players,t){
   if(u<7.8)return arc(hand(3),hand(1),u-6.8,32);
   return arc(hand(1),hand(0),(u-7.8)/1.2,28);
 }
+const skyPlots=[[242,653],[1288,638],[1280,300]];
+function skyProject(world){
+  const v=world.vote;
+  if(v?.status!=='集資中')return null;
+  const b=v.options.find(o=>o.name===v.winner);
+  if(!b)return null;
+  const percent=Math.min(99,Math.floor(100*v.balance/b.cost));
+  return {...b,percent,stage:percent<30?0:percent<70?1:2};
+}
+// Match by interest after rotating the roster each break. One queue per door.
+function skyAssign(world,offset){
+  const built=world.buildings.filter(b=>b.date).map(b=>b.id);
+  const n=world.avatars.length,places=skyPlaces(n,built);
+  const people=world.avatars.map((_,i)=>{
+    const j=(i+offset)%n;
+    return {look:world.avatars[j],pref:world.preferences?.[j],index:j};
+  });
+  const queues=[[],[],[]];
+  const priority={運動:'ball',閱讀:'read',悠閒:'walk',社交:'talk',探索:'walk'};
+  const available=new Set(places);
+  for(const person of people){
+    const place=[...available].find(p=>p.kind===priority[person.pref]);
+    if(place){Object.assign(place,person);available.delete(place)}
+  }
+  const assigned=new Set(places.map(p=>p.index));
+  const rest=people.filter(p=>!assigned.has(p.index));
+  for(const place of available)Object.assign(place,rest.shift());
+  if(built.length){
+    const visitors=places.filter(p=>p.kind!=='ball');
+    visitors.push(...visitors.splice(0,offset%visitors.length));
+    const limit=Math.ceil(visitors.length/built.length);
+    for(const p of visitors){
+      const favorite=({閱讀:1,探索:2,悠閒:0,社交:0})[p.pref];
+      if(built.includes(favorite)&&queues[favorite].length<limit)queues[favorite].push(p);
+    }
+    const fixed=new Set(queues.flat());
+    for(const p of visitors)if(!fixed.has(p)){
+      const id=built.reduce((a,b)=>queues[a].length<=queues[b].length?a:b);
+      queues[id].push(p);
+    }
+    queues.forEach((queue,id)=>queue.forEach((p,i)=>{
+      p.visit={id,chair:Math.floor(i/Math.ceil(queue.length/4)),group:i%Math.ceil(queue.length/4),groups:Math.ceil(queue.length/4)};
+    }));
+  }
+  return places;
+}
+function skyTrip(p,t,n){
+  const pose=skyPose(p,t,n);
+  const actor={...pose,index:p.index,look:p.look};
+  if(!p.visit)return actor;
+  const {id,chair,group,groups}=p.visit;
+  const period=32*groups;
+  const u=(t+13+id*3-chair*1.4-group*32+period)%period;
+  if(u>=28)return actor;
+  const [dx,dy]=skyPlots[id];
+  const phase=u<6?'enter':u<22?'inside':'exit';
+  Object.assign(actor,{id,chair,phase,u});
+  if(phase==='inside')return actor;
+  const k=(u<6?u:28-u)/6;
+  const home=skyPose(p,t+(u<6?-u:28-u),n);
+  const via=id===2?[1040,420]:[dx+(id===0?120:-120),dy+58];
+  const points=[[home.x,home.y],via,[dx,dy+32],[dx,dy-15]];
+  const i=k<.66?0:k<.88?1:2;
+  const f=(k-[0,.66,.88][i])/[.66,.22,.12][i];
+  const [x,y]=points[i],[x2,y2]=points[i+1];
+  return {...actor,x:x+(x2-x)*f,y:y+(y2-y)*f,kind:'walk',
+    face:(x2>=x?1:-1)*(u<6?1:-1),step:Math.round(3*Math.sin(18*t)),
+    size:home.size*(1-.45*k),alpha:Math.min(1,(1-k)*10)};
+}
 function createSkyCampus(){
   const el=id=>document.getElementById(id), root=el('skyHome'),map=el('skyActors'),ctx=map.getContext('2d');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -255,7 +324,7 @@ function createSkyCampus(){
     g.save();g.imageSmoothingEnabled=false;g.translate(Math.round(x),Math.round(y));
     g.scale(face*scale,scale);g.drawImage(sprite(look,pose),-24,-65);g.restore();
   }
-  function editor(body,values,save){
+  function editor(body,values,save,preference){
     const look=values.slice(),area=document.createElement('div');
     area.id='skyEditor';
     const preview=document.createElement('canvas');preview.width=160;preview.height=208;
@@ -276,8 +345,14 @@ function createSkyCampus(){
       select.value=String(look[i]);select.onchange=()=>{look[i]=Number(select.value);redraw()};
       row.append(label,select);options.append(row);
     });
+    const select=document.createElement('select');
+    if(preference!==undefined){
+      const label=document.createElement('label');
+      for(const v of ['隨機','運動','閱讀','悠閒','社交','探索'])select.add(new Option(v,v));
+      select.value=preference;label.append('休閒偏好',select);options.append(label);
+    }
     const button=document.createElement('button');button.className='primary';button.textContent='儲存造型';
-    button.onclick=()=>save(look.slice());options.append(button);redraw();
+    button.onclick=()=>save(look.slice(),preference===undefined?undefined:select.value);options.append(button);redraw();
   }
   // Draw each building on its own plot with crisp stepped roof edges.
   function building(g,id,x,y){
@@ -309,15 +384,231 @@ function createSkyCampus(){
     }
     g.restore();
   }
+  let focus=null,cast=[],festival=null;
+  const scene=el('skyScene'),panel=el('skyDialog');
+  function pixel(g){
+    return (x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+  }
+  function exterior(b,visitors){
+    const [x,y]=skyPlots[b.id],r=pixel(ctx);
+    if(b.id===2){
+      for(let j=0;j<10;j++)r(x-86+j*8,y+6+j*6,172-j*16,7,j%2?'#635371':'#9e92b4');
+    }
+    building(ctx,b.id,x,y);
+    const door=visitors.some(a=>a.phase!=='inside'&&(a.u>4&&a.u<24));
+    if(door){r(x-16,y-90,32,66,ink);r(x-11,y-83,22,59,'#ffcf76')}
+    for(const a of visitors)if(a.phase==='inside'){
+      const wx=x+[-60,-34,34,60][a.chair];
+      r(wx-12,y-91,24,44,'#ffdb8d');
+      ctx.save();ctx.beginPath();ctx.rect(wx-12,y-91,24,44);ctx.clip();
+      avatar(ctx,a.look,wx,y-26,2,a.chair%2?-1:1,{...a,kind:b.id===1?'read':'talk'});
+      ctx.restore();
+    }
+    if(b.id===0)for(let j=0;j<9;j++)r(x-94+j*21+Math.sin(animTime+j)*9,y-170+(j*27+animTime*24)%170,8,6,'#ffc5df');
+    if(b.id===2){
+      ctx.save();ctx.translate(x+30,y-150);ctx.rotate(Math.sin(animTime*.6)*.25-.55);
+      r(0,-10,68,20,ink);r(3,-7,59,10,'#aed5f4');r(56,-14,13,28,'#fff9bf');ctx.restore();
+    }
+  }
+  function construction(b){
+    const [x,y]=skyPlots[b.id],r=pixel(ctx);
+    if(b.stage){
+      ctx.save();ctx.beginPath();ctx.rect(x-130,y-(b.stage===1?92:190),260,214);ctx.clip();
+      building(ctx,b.id,x,y);ctx.restore();
+      for(let i=-1;i<=1;i+=2)r(x+i*97,y-169,8,167,ink);
+      for(let i=0;i<3;i++)r(x-103,y-155+i*57,214,7,'#d48640');
+    }
+    r(x-115,y-44,230,36,ink);
+    for(let j=0;j<10;j++)r(x-112+23*j,y-41,14,30,'#ffc353');
+    r(x-108,y-18,216,7,'#535778');r(x-108,y-18,Math.round(216*b.percent/100),7,'#72f5bc');
+  }
+  // Native pixel cutaway. The four chairs use the same actors as the windows.
+  function room(g,id,guests){
+    const r=pixel(g),t=animTime,night=id===2,garden=id===0;
+    const wood=night?'#494877':'#884348',trim=night?'#ada3f0':'#e6a05f';
+    const sky=g.createLinearGradient(0,0,0,122);
+    sky.addColorStop(0,night?'#171643':'#479dea');sky.addColorStop(1,night?'#856ac4':'#d1faff');
+    r(0,0,360,200,sky);
+    if(night){
+      for(let i=0;i<87;i++)r(i*73%360,i*41%107,1+(i%3===0),1,Math.sin(t+i)>.1?'#fffacc':'#af9fed');
+      for(let j=0;j<24;j++){
+        const w=Math.floor(Math.sqrt(144-(j-12)**2));
+        r(269-w,18+j,w*2,1,'#fff0bd');
+      }
+      for(let i=0;i<31;i++)r((t*63+20)%450-i,15+(t*63+20)%450*.22-i*.22,2,1,'#ffffff');
+    }else{
+      for(let i=0;i<12;i++){
+        const x=(i*83+t*3)%426-54,y=13+i*37%54;
+        r(x,y,59,6,'#f8ffff');r(x+13,y-5,29,7,'white');r(x+18,y-10,18,6,'white');
+      }
+      for(let i=0;i<45;i++){
+        const h=9+(i*19)%28;
+        r(i*8,107-h,10,h,i%2?'#639bc3':'#79b1ce');
+      }
+    }
+    for(let i=0;i<14;i++){
+      const x=i*28;
+      r(x,94,5,20,wood);r(x,94,2,20,trim);
+    }
+    r(0,90,360,5,wood);r(0,90,360,2,trim);
+    for(let i=0;i<11;i++){
+      const y=112+8*i;
+      r(0,y,360,8,wood);r(0,y,360,7,night?'#7169a1':i%2?'#e8ab70':'#f7c487');
+      for(let j=0;j<6;j++)r(j*80-i%3*25,y,1,7,wood);
+    }
+    for(const x of [9,338]){
+      r(x,0,13,116,wood);r(x+3,0,4,115,trim);
+    }
+    r(0,0,360,9,wood);r(0,8,360,3,trim);
+    if(id===1){
+      for(const x of [0,248]){
+        r(x,0,112,116,'#512b3d');
+        for(let j=0;j<5;j++){
+          for(let k=0;k<17;k++){
+            const h=11+(k*7+j)%8,bx=x+6+k*6,by=21+j*22;
+            r(bx,by-h,5,h,['#7bb3ad','#d36759','#ffce74','#8194dc','#efaf9e'][(k*7+j)%5]);
+            r(bx,by-4,5,1,'#fff2bf');
+          }
+          r(x,21+j*22,112,4,trim);
+        }
+      }
+      for(const x of [115,177,239])r(x,8,4,103,wood);
+      r(113,46,130,4,wood);
+    }
+    if(garden)for(let i=0;i<64;i++){
+      const x=i*79%390-15,y=i*23%30+(Math.abs(x-180)>125?14:0);
+      r(x,y,25,13,['#ba4c81','#ee74a1','#ffadca','#ffdfed'][i%4]);
+      r(x+4,y-3,16,5,'#ffbcd6');
+    }
+    if(!night)for(const x of [47,180,312]){
+      r(x,0,2,28,wood);r(x-7,27,16,14,wood);r(x-5,29,12,10,'#ffda72');r(x-3,30,6,7,'#fffacf');
+    }
+    for(let i=0;i<4;i++){
+      const x=48+i*87,y=158+(i%2)*12;
+      const a=guests.find(a=>a.chair===i),face=i%2?-1:1;
+      r(x-25,y-3,52,6,night?'#514679':'#b07052');
+      if(!night){
+        r(x-19,y-36,38,35,wood);r(x-17,y-34,34,13,trim);
+      }
+      if(a)avatar(g,a.look,x,y,2,face,{...a,kind:id===1?'read':'talk'});
+      if(night){
+        const bx=x+face*20;
+        for(let j=0;j<29;j++){r(bx-j*.38,y-28+j,3,2,ink);r(bx+j*.38,y-28+j,3,2,ink)}
+        g.save();g.translate(bx,y-32);g.scale(face,1);g.rotate(-.68+.13*Math.sin(t+i));
+        r(-12,-5,39,11,ink);r(-8,-3,31,4,'#c4baf7');r(19,-7,7,15,'#66f6ff');g.restore();
+      }else{
+        r(x-30,y-8,5,19,wood);r(x+25,y-8,5,19,wood);
+        r(x-34,y-16,68,10,wood);r(x-34,y-16,68,6,trim);
+        if(id===1){
+          r(x-13,y-19,26,5,'#487296');r(x-12,y-20,24,4,'#fff2bc');
+          if(a)r(x+Math.sin(t*2+i)*10,y-23,2,7,'white');
+        }else{
+          r(x-10,y-22,20,7,'#c34444');r(x-8,y-23,10,3,'#fff8cb');r(x+17,y-25,6,9,'#5ca895');
+          if(a&&a.beat===1){r(x-10,y-83,22,12,'white');r(x-6,y-72,4,4,'white');for(let k=-1;k<2;k++)r(x+k*5,y-78,2,2,ink)}
+        }
+      }
+    }
+    if(garden)for(let j=0;j<30;j++)r((j*49+t*7)%360,(j*19+t*12)%200,3,2,'#ffdcf1');
+  }
+  function portrait(g,b,t){
+    const r=pixel(g);
+    const bg=g.createLinearGradient(0,0,0,200);
+    bg.addColorStop(0,'#232255');bg.addColorStop(1,'#985487');r(0,0,360,200,bg);
+    for(let i=0;i<90;i++)r((i*53)%360,(i*61)%126,1,1,'#fff3ce');
+    for(let i=0;i<5;i++){
+      const k=(t*.6+i*.32)%1;
+      for(let j=0;j<16;j++)r(38+i*70+Math.cos(j*.393)*34*k,35+i%2*29+Math.sin(j*.393)*32*k+k*k*12,2,2,['#ffda74','#ffa3c5','#77ffdf'][i%3]);
+    }
+    g.save();g.translate(180,98);g.scale(.38,.38);building(g,b.id,0,0);g.restore();
+    r(0,96,360,104,'#4b507f');
+    const n=world.avatars.length,rows=Math.ceil(n/15),scale=Math.min(.82,1.8/rows);
+    for(let i=0;i<n;i++){
+      const row=Math.floor(i/15),cols=Math.min(15,n-row*15);
+      const x=180+(i%15-(cols-1)/2)*23,y=105+(row+1)*88/rows;
+      r(x-9,y-1,18,3,'#303053');
+      avatar(g,world.avatars[i],x,y-Math.max(0,Math.sin(t*5+i*.6))*5,scale*2,x>180?-1:1,{kind:'talk',beat:Math.floor(t*2+i)%4,step:0});
+    }
+    for(let i=0;i<58;i++)r(i*83%360,(i*19+28*t)%200,2,3,['#ffd450','#ff9cb9','#74eeff'][i%3]);
+  }
+  function paintFocus(){
+    if(!focus||!panel.open)return;
+    const {b,g,status,start}=focus;
+    const guests=cast.filter(a=>a.id===b.id&&a.phase==='inside');
+    if(start!=null){
+      portrait(g,b,animTime-start);
+      if(animTime-start>=10)openRoom(b);
+    }else{
+      room(g,b.id,guests);
+      const text=['賞花午茶','書香時光','星空探索'][b.id]+'　｜　'+guests.length+' / 4 人在館內';
+      if(status.textContent!==text)status.textContent=text;
+    }
+  }
+  function openRoom(b,celebrate=false){
+    focus?.audio?.close().catch(()=>{});
+    if(!panel.open)dialog('',[]);
+    panel.querySelector('b').textContent=celebrate?world.title+' · '+b.name+'落成！':b.name+' · 建築特寫';
+    const body=panel.querySelector('section'),canvas=document.createElement('canvas');
+    canvas.width=360;canvas.height=200;canvas.className='sky-room';
+    const status=document.createElement('strong'),bar=document.createElement('div');
+    bar.className='sky-actions';
+    body.replaceChildren(canvas,status,bar);
+    function action(text,fn){
+      const btn=document.createElement('button');btn.textContent=text;btn.onclick=fn;bar.append(btn);
+    }
+    focus={b,g:canvas.getContext('2d'),status,start:celebrate?animTime:null};
+    if(celebrate){
+      status.textContent=b.date+'　全班 '+world.avatars.length+' 人共同建設';
+      action('進入'+b.name,()=>openRoom(b));
+      try{
+        const audio=new AudioContext();
+        [523,659,784,1047,988,1175,1568].forEach((f,i)=>{
+          const oscillator=audio.createOscillator(),gain=audio.createGain(),at=audio.currentTime+i*.18;
+          oscillator.frequency.value=f;oscillator.connect(gain);gain.connect(audio.destination);
+          gain.gain.setValueAtTime(.045,at);gain.gain.exponentialRampToValueAtTime(.0001,at+.68);
+          oscillator.start(at);oscillator.stop(at+.7);
+        });
+        focus.audio=audio;
+        setTimeout(()=>audio.close().catch(()=>{}),2400);
+      }catch{}
+    }else action('重播落成典禮',()=>openRoom(b,true));
+    action('儲存紀念照',()=>{
+      const photo=document.createElement('canvas');photo.width=1440;photo.height=904;
+      const g=photo.getContext('2d');g.scale(4,4);portrait(g,b,2);
+      g.fillStyle=ink;g.fillRect(0,200,360,26);g.fillStyle='white';g.textAlign='center';g.font='bold 10px sans-serif';
+      g.fillText(world.title+' · '+b.name+'落成紀念　'+b.date,180,217,348);
+      const link=document.createElement('a');link.download=b.name+'落成紀念.png';link.href=photo.toDataURL();link.click();
+    });
+    action('回到校園',()=>panel.close());
+    paintFocus();
+  }
+  panel.addEventListener('close',()=>{focus?.audio?.close().catch(()=>{});focus=null});
+  function plots(state){
+    scene.querySelectorAll('.sky-door').forEach(node=>node.remove());
+    const project=skyProject(world);
+    for(const b of world.buildings){
+      if(!b.date&&b.id!==project?.id)continue;
+      const [x,y]=skyPlots[b.id],btn=document.createElement('button');
+      btn.className='sky-door';btn.style.left=x/15.36+'%';btn.style.top=y/10.24+'%';
+      const label=document.createElement('span');
+      label.textContent=b.date?b.name+' ›':b.name+' '+project.percent+'%';
+      btn.append(label);scene.append(btn);
+      btn.onclick=()=>b.date?openRoom(b):el('skyBuild').click();
+    }
+    const b=world.buildings.find(b=>b.date&&b.name===world.vote?.winner&&
+      Date.parse(state.today)-Date.parse(b.date)<=86400000);
+    if(b){
+      const key='sky-festival:'+localStorage.CLASS_CODE+':'+b.id+':'+b.date;
+      if(!localStorage.getItem(key))festival={b,key};
+    }
+  }
   function render(dt){
     animTime+=dt;
     ctx.clearRect(0,0,map.width,map.height);
-    for(const b of world.buildings)if(b.date){
-      const [x,y]=[[242,653],[1288,638],[1280,300]][b.id];
-      if(b.id===2){ctx.fillStyle='#367b53';ctx.fillRect(x-92,y-9,184,15);ctx.fillStyle='#635371';for(let k=0;k<8;k++)ctx.fillRect(x-86+k*10,y+6+k*6,172-k*20,7)}
-      building(ctx,b.id,x,y);
-    }
-    const cast=actors.map((a,i)=>({...skyPose(a,animTime,actors.length),look:a.look,index:i}));
+    cast=actors.map(a=>skyTrip(a,animTime,actors.length));
+    for(const b of world.buildings)if(b.date)exterior(b,cast.filter(a=>a.id===b.id));
+    const project=skyProject(world);
+    if(project)construction(project);
+    paintFocus();
     const players=cast.filter(a=>a.kind==='ball');
     if(players.length===4){
       const jumper=players[2],u=animTime%9;
@@ -326,7 +617,8 @@ function createSkyCampus(){
       }
     }
     const ball=skyBall(players,animTime);
-    for(const a of cast.sort((a,b)=>a.y-b.y)){
+    for(const a of cast.filter(a=>a.phase!=='inside').sort((a,b)=>a.y-b.y)){
+      ctx.globalAlpha=a.alpha??1;
       const {x,y,size,look,face,kind}=a;
       ctx.fillStyle='#34274a46';ctx.beginPath();ctx.ellipse(x+3,y,12*size,3*size,0,0,7);ctx.fill();
       if(kind==='read'){
@@ -348,6 +640,7 @@ function createSkyCampus(){
         ctx.restore();
       }
     }
+    ctx.globalAlpha=1;
     if(ball){
       ctx.save();ctx.translate(Math.round(ball.x),Math.round(ball.y));
       ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.fillStyle='#ff8537';ctx.fill();
@@ -440,6 +733,12 @@ function createSkyCampus(){
       const s=el('skyDialog').querySelector('section');
       if(world.vote)ballotView(s,world.vote);
       else s.textContent='請老師檢查建設投票設定。'+world.voteError;
+      const project=skyProject(world);
+      if(project){
+        const info=document.createElement('strong');
+        info.textContent=['整地圍籬','搭設鷹架','最後裝修'][project.stage]+' · '+project.percent+'%';
+        s.append(info);
+      }
       const refresh=document.createElement('button');refresh.textContent='更新進度';
       refresh.onclick=()=>{el('skyDialog').close();el('homeRefresh').click()};s.append(refresh);
       return;
@@ -451,13 +750,13 @@ function createSkyCampus(){
   function populate(state){
     model=state;world=state.sky;
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
-    const key=JSON.stringify([world.avatars,built,oldSlot]);
+    const key=JSON.stringify([world.avatars,world.preferences,built,oldSlot]);
     if(key!==shown){
       const n=world.avatars.length,offset=Number(oldSlot.split('-').at(-1))||0;
-      actors=skyPlaces(n,built).map((place,i)=>({...place,look:world.avatars[(i+Math.floor(offset/10))%n]}));
+      actors=skyAssign(world,Math.floor(offset/10));
       shown=key;
     }
-    render(0);
+    festival=null;plots(state);render(0);
     el('skyClass').textContent=world.title;
     const next=world.buildings.find(b=>!b.date);
     el('skyMeter').max=next?.cost||1;el('skyMeter').value=next?world.points:1;
@@ -495,6 +794,10 @@ function createSkyCampus(){
     el('skyReturn').hidden=false;
     if(model!==state||shownSlot!==slot){populate(state);shownSlot=slot}
     show(!simple);
+    if(festival&&!simple&&!paused&&!document.hidden&&root.offsetWidth&&!document.querySelector('dialog[open]')){
+      const {b,key}=festival;festival=null;
+      localStorage.setItem(key,'1');openRoom(b,true);
+    }
     el('skyTime').textContent=time.slice(0,5);
     el('skyDate').textContent=state.today.slice(5).replace('-',' / ')+'　'+el('homeDay').textContent;
     const hint=state.campus.reminders.find(r=>next&&[next.name,next.subject].includes(r.name))?.note;
