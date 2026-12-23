@@ -32,5 +32,42 @@ test('construction counts each day once and keeps past unlocks even if reopened'
 test('class, exams and quiet hours disable animation, breaks allow campus',()=>{
  for(const s of [{period:true},{name:'午休'},{scene:'上課'},{name:'早自習'}])assert(g.skyClassTime(s));
  assert(!g.skyClassTime());assert(!g.skyClassTime({name:'下課'}));
- for(let i=0;i<100;i++){const {x,y}=g.skyDestination();assert(x>=320&&x<=1190&&y>=560&&y<=820)}
+});
+test('30 students have separate activity areas with and without new buildings',()=>{
+ for(const buildings of [[],[0],[1],[0,1,2]]){
+  const places=g.skyPlaces(30,buildings);
+  for(const [kind,n] of Object.entries({ball:4,read:4,talk:8,walk:14})){
+   assert.equal(places.filter(p=>p.kind===kind).length,n);
+  }
+  for(let n=0;n<600;n++){
+   const cast=places.map(p=>g.skyPose(p,n/10,30));
+   let overlaps=0;
+   cast.forEach((a,i)=>{
+    assert(a.x>80&&a.x<1450&&a.y>400&&a.y<850);
+    for(const b of cast.slice(0,i)){
+     const size=(a.size+b.size)/2;
+     if(Math.abs(a.x-b.x)<24*size&&Math.abs(a.y-b.y-32*(a.size-b.size))<56*size)overlaps++;
+    }
+   });
+   assert(overlaps<=2);
+  }
+ }
+});
+test('play follows a continuous path through the hoop and returns to the dribbler',()=>{
+ const players=g.skyPlaces(30).filter(p=>p.kind==='ball');
+ const ball=t=>g.skyBall(players.map(p=>g.skyPose(p,t,30)),t);
+ assert.equal(ball(5.8).x,1347);
+ assert.equal(ball(5.8).y,347);
+ assert(ball(5.2).y<347);
+ for(const t of [2,2.8,4.3,4.6,5.8,6.24,6.8,7.8,9]){
+  const a=ball(t-.001),b=ball(t+.001);
+  assert(Math.hypot(a.x-b.x,a.y-b.y)<3);
+ }
+});
+test('variable rosters retain every student and avoid incomplete basketball teams',()=>{
+ for(const n of [0,1,2,6,9,16,29,31,40,60]){
+  const places=g.skyPlaces(n);
+  assert.equal(places.length,n);
+  assert([0,4].includes(places.filter(p=>p.kind==='ball').length));
+ }
 });
