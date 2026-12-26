@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.24.1';
+const CLASS_RELEASE_ = '2026.12.26.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1837,6 +1837,7 @@ function campusTabs_(tab,ss){
   create('異常回報',['時間','類型','說明','回報人','狀態','處理時間','編號']);
   create('自主紀錄',['日期','座號','工作代碼','項目','時間']);
   create('班務日結',['日期','完成','工作總數','幹部完成','幹部任務']);
+  create('校園生活',['座號','服裝','表情','髮飾造型','隨身物','目的地','下課時段']);
   create('休閒偏好',['座號','偏好（隨機／運動／閱讀／悠閒／社交／探索）']);
   create('校園角色',['座號','髮型','髮色','膚色','服裝','配件','更新時間']);
   create('建設投票',['輪次（新輪請改名）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低參與票數','候選建築（逗號分隔，空白為全部）'],[['第 1 輪','開放','','1','']]);
@@ -2178,6 +2179,49 @@ function skyPreference_(value){
   if(!['隨機','運動','閱讀','悠閒','社交','探索'].includes(value))throw Error('請確認休閒偏好');
   return value;
 }
+function skyWardrobe_(world){
+  const {islands,events}=world.city;
+  const open=id=>islands.some(b=>b.id===id&&b.date);
+  return [true,true,true,islands.some(b=>b.date),world.buildings.some(b=>b.id===1&&b.level===4),
+    open(4),open(5),events.filter(e=>e[3]==='任務').length>=10,islands.length===6&&islands.every(b=>b.date)];
+}
+function skyWear_(parts,unlocked){
+  const limits=[9,5,4,5];
+  if(!Array.isArray(parts)||parts.length!==4||!limits.every((n,i)=>Number.isInteger(parts[i])&&parts[i]>=0&&parts[i]<n))
+    throw Error('請重新選擇校園造型');
+  if(!unlocked[parts[0]])throw Error('班級尚未解鎖這套服裝');
+  return parts;
+}
+function skyLife_(c,world){
+  const rows=c.lifeRows=campusRead_(c.ss,'校園生活',7);
+  const bySeat=new Map(rows.map(r=>[campusSeat_(r[0]),r]));
+  const unlocked=skyWardrobe_(world);
+  const routes=c.seats.map((seat,i)=>{
+    const row=bySeat.get(seat)||[];
+    let wear=[0,0,0,0];
+    if(row.length)try{wear=skyWear_(row.slice(1,5).map(Number),unlocked)}catch(e){}
+    world.avatars[i].push(...wear);
+    return row[5]&&world.city.islands.some(b=>b.id===+row[5]&&b.date)?[+row[5],row[6]]:null;
+  });
+  world.life={routes,unlocked};
+}
+function skyLifeSave_(c,world,seat,input){
+  const index=c.seats.indexOf(seat);
+  if(!seat||index<0||!world?.life)throw Error('請先登入學生帳號');
+  const rows=c.lifeRows,j=rows.findIndex(r=>campusSeat_(r[0])===seat);
+  const old=world.life.routes[index];
+  let wear=world.avatars[index].slice(5),route=old;
+  if(input.op==='outfit')wear=skyWear_(input.wear,world.life.unlocked);
+  else{
+    if(input.island!==0&&!world.city.islands.some(b=>b.date&&b.id===input.island))throw Error('島嶼尚未通橋');
+    if(typeof input.slot!=='string'||!input.slot.startsWith(c.today+'-')||!/^\d{4}-\d\d-\d\d-(end|\d{1,4})$/.test(input.slot))throw Error('請在下課時重新開啟校園');
+    route=input.island?[input.island,input.slot]:null;
+  }
+  c.ss.getSheetByName('校園生活').getRange(j<0?rows.length+2:j+2,1,1,7).setNumberFormat('@')
+    .setValues([[seat,...wear,...(route||['',''])]]);
+  world.life.routes[index]=route;
+  world.avatars[index].splice(5,4,...wear);
+}
 function skyWorld_(c,daily,state,works){
   if(c.cfg['浮空校園']==='關閉')return null;
   const sheet=c.ss.getSheetByName('校園建設');
@@ -2189,6 +2233,7 @@ function skyWorld_(c,daily,state,works){
   const bySeat=new Map(prefs.map(r=>[campusSeat_(r[0]),r[1]]));
   world.preferences=c.seats.map(s=>bySeat.get(s)||'隨機');
   world.avatars=c.seats.map(s=>skyReadLook_(s,looks.get(s)));
+  if(world.city)skyLife_(c,world);
   const duty=state.days.find(d=>d.date===c.today);
   world.team=(duty?.assigned||[]).map(label=>world.avatars[c.seats.indexOf(campusSeat_(label))]||null);
   world.title=String(c.ss.getSheetByName('Students').getRange('A1').getDisplayValue()).slice(0,18);
@@ -2292,7 +2337,9 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   const issues=ss.getSheetByName('異常回報'),items=state.routine.items;
   const op=input.op||'read';
   if(op!=='read'&&input.day!==today)throw Error('日期已更新，請重新登入');
-  if(op==='vote'){
+  if(op==='outfit'||op==='travel'){
+    skyLifeSave_(c,state.sky,seat,input);
+  }else if(op==='vote'){
     if(!seat||!state.sky)throw Error('請使用學生帳號投票');
     skyBallot_(c,state.sky,seat,{version:input.version,choice:input.choice});
   }else if(op==='avatar'&&seat&&state.sky){
@@ -2341,6 +2388,11 @@ function campusDesk_(input,c,state,permissions,who,works,week){
       return {date:w.date,title:w.title,status,returning:status==='請假'&&w.date<today,
         remind:status==='未交'&&Date.parse(today)-Date.parse(w.date)>=num('缺交提醒天數',1)*86400000};
     }).filter(w=>w.date>=today||['請假','未交','補交待確認','未登記'].includes(w.status));
+    if(state.sky?.life){
+      const index=c.seats.indexOf(seat);
+      out.life={index,wear:state.sky.avatars[index].slice(5),unlocked:state.sky.life.unlocked,
+        route:state.sky.life.routes[index],islands:state.sky.city.islands.map(b=>({id:b.id,name:b.name,open:!!b.date}))};
+    }
     if(state.sky)out.preference=state.sky.preferences[c.seats.indexOf(seat)];
     if(state.sky?.vote)out.vote={...state.sky.vote,voted:c.voted.has(seat)};
     out.tomorrow=state.campus.tomorrow;

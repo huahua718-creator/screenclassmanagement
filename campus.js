@@ -127,6 +127,7 @@ function campusDesk(student=false,initial=''){
     const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
     if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,(look,preference)=>run('avatar',{look,preference}),data.preference)]);
     if(student&&data.vote&&window.SkyCampus)tabs.splice(1,0,['建設投票',()=>SkyCampus.ballotView(body,data.vote,choice=>run('vote',{choice,version:data.vote.version}))]);
+    if(student&&data.life&&window.SkyCampus?.lifePanel)tabs.splice(1,0,['我的校園生活',()=>SkyCampus.lifePanel(body,data,run,()=>box.close())]);
     if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
@@ -150,6 +151,7 @@ function campusDesk(student=false,initial=''){
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
       if(op!=='read')dirty=true;
       form.hidden=true;data=result;
+      if(student&&data.life)window.SkyCampus?.updateLife?.(data);
       status.textContent=data.role+'　'+(op==='read'?'已更新':'已同步至試算表');
       draw();
     }catch(e){status.textContent=e.message;if(!data)auth={}}

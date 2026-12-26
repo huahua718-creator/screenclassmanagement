@@ -209,3 +209,33 @@ test('V3.8.2 bridge itineraries are continuous, shared and capacity limited',()=
    assert.equal(seen.size,count*30);
  }
 });
+test('outfit milestones, locked gear and identity-bound travel',()=>{
+ const world={city:{islands:[3,4,5,6,7,8].map(id=>({id,date:''})),events:[]},buildings:[],avatars:[[0,1,0,1,0,0,0,0,0]]};
+ const unlocked=g.skyWardrobe_(world);
+ assert.equal(unlocked.filter(Boolean).length,3);
+ for(const parts of [[8,0,0,0],[0,6,0,0],[0,0,'=1',0],[9,1,0,0]])assert.throws(()=>g.skyWear_(parts,unlocked));
+ world.life={routes:[null],unlocked};
+ const rows=[];
+ const sheet={getRange:()=>({setNumberFormat(){return this},setValues:([r])=>rows.push(r)})};
+ const c={seats:['01'],today:'2026-12-26',lifeRows:[],ss:{getSheetByName:()=>sheet}};
+ const req={op:'travel',seatNo:'02',island:3,slot:'2026-12-26-end'};
+ assert.throws(()=>g.skyLifeSave_(c,world,'01',req));assert.throws(()=>g.skyLifeSave_(c,world,'',req));
+ world.city.islands.forEach(b=>b.date='2026-12-26');world.buildings=[{id:1,level:4}];
+ assert.throws(()=>g.skyLifeSave_(c,world,'01',{...req,slot:'2026-12-25-end'}));
+ g.skyLifeSave_(c,world,'01',req);assert.equal(rows[0][0],'01');
+ assert.equal(g.skyWardrobe_(world).filter(Boolean).length,8);
+ world.city.events=Array(10).fill(['','','','任務']);
+ assert.ok(g.skyWardrobe_(world).every(Boolean));
+});
+test('30 requests rotate fairly through four places and expire at next break',()=>{
+ const g=vm.createContext({});vm.runInContext(readFileSync(new URL('../city.js',import.meta.url),'utf8'),g);
+ const w={city:{islands:[{id:3,date:'ok'},{id:4,date:'ok'}]},avatars:Array.from({length:30},(_,i)=>[i]),life:{slot:'a',routes:Array(30).fill([4,'a'])}};
+ const visitors=new Set();
+ for(let t=0;t<256;t++){
+   const inside=g.cityTraffic(w,t).filter(a=>a.phase==='visit');
+   assert.equal(new Set(inside.map(a=>a.chair)).size,inside.length);assert.ok(inside.length<=4);
+   inside.forEach(a=>{assert.equal(a.id,1);visitors.add(a.index)});
+ }
+ assert.equal(visitors.size,30);
+ w.life.slot='b';assert.ok(g.cityTraffic(w,5).some(a=>a.id===0));
+});

@@ -68,6 +68,14 @@ if(citySheet){citySheet.src='archipelago.png';citySchool.src='sky-campus.png'}
 function cityTraffic(world,t){
   const open=world.city.islands.filter(b=>b.date).map(b=>b.id-3);
   const n=world.avatars.length,m=open.length;
+  const groups=new Map(),plans=[];
+  if(world.life?.slot)world.life.routes.forEach((route,index)=>{
+    if(!route||route[1]!==world.life.slot||!open.includes(route[0]-3))return;
+    const id=route[0]-3;
+    if(!groups.has(id))groups.set(id,[]);
+    const group=groups.get(id);
+    plans[index]={id,rank:group.length};group.push(index);
+  });
   const leg=Math.max(30,n*4/m);
   const dwell=Math.min(leg-12,3.85*leg*m/n);
   const travel=6,wait=leg-dwell-2*travel;
@@ -75,15 +83,28 @@ function cityTraffic(world,t){
     const home=[400+((index%10)-4.5)*14,218+(Math.floor(index/10)%3)*9];
     if(!m)return {look,index,x:home[0],y:home[1],phase:'school',id:-1};
     const offset=t+leg*(index+.43)*m/n;
-    const turn=Math.floor(offset/leg),id=open[turn%m],u=offset%leg;
+    const turn=Math.floor(offset/leg),plan=plans[index];
+    const id=plan?plan.id:open[turn%m];
     const [x,y]=citySites[id];
-    const chair=(index+Math.floor(turn/m)*n)%4;
+    const chair=plan?plan.rank%4:(index+Math.floor(turn/m)*n)%4;
+    let u=offset%leg,stay=dwell,period=leg-wait;
+    const reserved=groups.get(id)?.length||0;
+    if(plan){
+      const round=Math.floor(plan.rank/4),rounds=Math.ceil(reserved/4);
+      const elapsed=Math.max(0,t-(world.life.since?.[id]??0));
+      const cycle=elapsed%(rounds*32);
+      u=cycle-round*32-chair*.8;
+      stay=17;period=29;
+      if(u<0||u>=period)return {look,index,id,phase:'queue',x:home[0],y:home[1],seconds:Math.ceil((round*32+chair*.8-cycle+rounds*32)%(rounds*32))};
+    }else if(chair<reserved){
+      return {look,index,id:-1,phase:'school',x:home[0],y:home[1]};
+    }
     const dx=(chair-1.5)*(id===4?14:20)-(id===4?15:0);
     let phase,k,fade=1;
     if(u<travel){phase='out';k=u/travel}
-    else if(u<travel+dwell){
-      phase='visit';k=1;fade=Math.min(1,(u-travel)/.65,(travel+dwell-u)/.65);
-    }else if(u<leg-wait){phase='back';k=(leg-wait-u)/travel}
+    else if(u<travel+stay){
+      phase='visit';k=1;fade=Math.min(1,(u-travel)/.65,(travel+stay-u)/.65);
+    }else if(u<period){phase='back';k=(period-u)/travel}
     else{phase='school';k=0}
     const gate=Math.min(1,k*5),arrival=Math.max(0,1-(1-k)*6);
     const side=x<400?-1:1;
@@ -171,7 +192,41 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
   };
   const action=(p,title,fn,cls='')=>{const b=make(p,'button',title,cls);b.onclick=fn;return b};
   const activities=['樹屋野餐','露天音樂會','傳球投籃','星空探索','碼頭釣魚','咖啡午茶'];
-  panel.addEventListener('close',()=>{draw=null});
+  let locator=null,expiry;
+  function locate(index,seat,gesture){
+    if(!getWorld()?.avatars[index])return;
+    clearTimeout(expiry);
+    locator={index,seat,gesture,start:getTime()};
+    show();
+    expiry=setTimeout(()=>{locator=null;if(panel.open&&draw)draw()},12000);
+  }
+  function mark(g,cast,t){
+    if(!locator)return;
+    const a=cast.find(a=>a.index===locator.index);
+    if(!a)return;
+    const {seat,gesture,start}=locator,dt=t-start;
+    const x=Math.round(a.x),y=Math.round(a.y);
+    g.save();
+    g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();g.ellipse(x,y,15,6,0,0,Math.PI*2);g.stroke();
+    g.strokeStyle='#ff9f00';g.lineWidth=2;g.stroke();
+    const peer=cast.filter(p=>p.index!==a.index).sort((p,q)=>Math.hypot(p.x-x,p.y-y)-Math.hypot(q.x-x,q.y-y))[0];
+    const bx=x>400?x-155:x+24,by=Math.min(305,Math.max(10,y-85));
+    g.fillStyle='#10284cf5';g.fillRect(bx,by,130,98);
+    g.fillStyle='#ffd66d';g.fillRect(bx,by,130,3);
+    g.font='bold 12px sans-serif';g.textAlign='center';
+    g.fillText(seat+' · '+gesture,bx+65,by+18);
+    const pair=peer&&['擊掌','合照'].includes(gesture);
+    const wave=Math.sin(dt*7),beat=Math.floor(dt*3)%4;
+    const pose={kind:'talk',beat,step:0,gesture,blink:dt%3<.1};
+    const jump=gesture==='歡呼'?Math.max(0,wave)*9:0;
+    avatar(g,a.look,bx+(pair?42:65),by+89-jump,2,1,pose);
+    if(pair)avatar(g,peer.look,bx+88,by+89,2,-1,pose);
+    if(gesture==='擊掌'&&beat<2){g.fillStyle='#ffde62';g.fillText('✦',bx+65,by+34)}
+    if(gesture==='合照'&&dt<.3){g.fillStyle='#ffffffaa';g.fillRect(bx,by,130,98)}
+    g.fillStyle='#ffdb60';g.fillRect(x-3,y-39,6,6);g.fillRect(x-1,y-33,2,3);
+    g.restore();
+  }
+  panel.addEventListener('close',()=>{locator=null;draw=null});
   function show(tab=0,selected=-1){
     const w=getWorld(),city=w.city;
     if(!city)return;
@@ -207,12 +262,14 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       action(footer,'建設投票',vote);
       draw=()=>{
         const t=getTime();g.drawImage(base,0,0,800,420);
-        for(const a of cityTraffic(w,t).sort((a,b)=>a.y-b.y)){
+        const cast=cityTraffic(w,t).sort((a,b)=>a.y-b.y);
+        for(const a of cast){
           const walking=['out','back'].includes(a.phase);
           g.fillStyle='#0b254066';g.fillRect(a.x-5,a.y-1,10,2);
           avatar(g,a.look,a.x,a.y,walking ? .68:.81,a.face||1,
             {kind:walking?'walk':a.id===0?'read':'talk',step:walking?Math.round(Math.sin(t*13+a.index)*3):0,beat:Math.floor(t*2+a.index)%4});
         }
+        mark(g,cast,t);
         for(let i=0;i<38;i++){
           g.fillStyle=city.season==='秋'?'#ffb349':city.season==='春'?'#ffb7d6':'#ffffffbd';
           g.fillRect((i*89+t*7)%800,(i*43+t*10)%420,2,2);
@@ -271,7 +328,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     const link=document.createElement('a');link.download='我們的天空之城.png';link.href=c.toDataURL();link.click();
   }
   button.onclick=()=>show();
-  return {tick(){if(panel.open&&draw)draw()},update(){
+  return {locate,tick(){if(panel.open&&draw)draw()},update(){
     const city=getWorld().city;button.hidden=!city;
     const nextKey=JSON.stringify([city,getWorld().avatars,getWorld().vote?.balance]);
     if(!city){if(panel.open&&draw)panel.close();return}

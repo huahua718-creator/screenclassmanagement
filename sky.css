@@ -103,3 +103,16 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 .city-field canvas{image-rendering:auto}
 #skyDialog:has(.city-field),#skyDialog:has(.city-visit){width:min(95vw,140vh,2350px)}
 #skyDialog .city-pin{font-size:clamp(12px,min(1.06vw,1.95vh),32px)}
+.life-page{display:grid;grid-template-columns:minmax(180px,1fr) minmax(310px,1.6fr);gap:14px;color:#15324e}
+.life-profile,.life-options,.life-travel{padding:16px;border-radius:18px;display:grid;gap:10px;align-content:center;background:#e7f3ff}
+.life-profile{text-align:center;background:linear-gradient(#96daff,#def6ff 44%,#b8ead2 45%,#e8fff4);justify-items:center}
+.life-profile canvas{height:min(18vh,186px);width:auto;image-rendering:pixelated}
+.life-options label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.life-page select{font:inherit;padding:7px;border-radius:10px;color:#112f54;border:1px solid #9ab6d7;background:white;max-width:74%}
+.life-travel{grid-column:1/-1;background:#fff1ce}
+.life-travel>div{display:flex;gap:6px;flex-wrap:wrap}
+.campus-desk .life-travel button{background:white;color:#173653;margin:0;padding:10px 12px;font-size:.9em;box-shadow:none;border:1px solid #dbbc83}
+.campus-desk .life-travel .selected{background:#176352;color:white}
+.life-page button:disabled{opacity:.55}
+.life-page small{font-size:.82em}
+@media(max-width:680px){.life-page{grid-template-columns:1fr}.life-page select{font-size:15px}}

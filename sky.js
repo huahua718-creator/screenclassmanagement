@@ -183,13 +183,16 @@ function createSkyCampus(){
   // the complete sprites, keeping the number of calls independent of detail.
   const sprites=new Map();
   function sprite(look,pose){
-    const {kind,step,blink,beat,shoot}=pose;
-    const key=[...look,kind,step,blink,kind==='walk'?0:beat,!!shoot].join('/');
+    const {kind,step,blink,beat,shoot,gesture}=pose;
+    const key=[...look,kind,step,blink,kind==='walk'?0:beat,!!shoot,gesture].join('/');
     if(sprites.has(key))return sprites.get(key);
     const tile=document.createElement('canvas');tile.width=48;tile.height=68;
     const g=tile.getContext('2d');
-    const [cut,hair,tone,coat,extra]=look,[dark,mid,light]=hairPal[hair],
-      [skin,shade]=skinPal[tone],[cloth,fold]=uniform[coat];
+    const [cut,hair,tone,coat,base,suit=0,mood=0,style=0,prop=0]=look;
+    const extra=suit===4?1:suit===5?3:base;
+    const palette=[null,['#3775b8','#17315a'],['#ff9b54','#af4754'],['#63bb88','#28655c'],['#86385b','#43294f'],['#544374','#241e38'],['#c32f46','#7d1737'],['#30b8ae','#156173'],['#447cdc','#203881']];
+    const [dark,mid,light]=hairPal[hair],
+      [skin,shade]=skinPal[tone],[cloth,fold]=palette[suit]||uniform[coat];
     const read=kind==='read',talk=kind==='talk',sport=kind==='ball',bag=!sport&&!read;
     const skirt=(cut===1||cut===2)&&!sport;
     const lift=read?6:sport?2:Math.abs(step)>2?-1:0;
@@ -235,19 +238,49 @@ function createSkyCampus(){
     if(skirt){r(22,31,9,3,'#9c2342');r(25,32,3,4,'#e94354')}
     else {r(25,31,3,2,'#ac2344');r(26,33,1,5,'#ec4d4c')}
     r(29,35,2,2,'#ffcd52');r(19,36,2,1,'#fff');
-    if(bag){
+    if(bag&&!suit){
       box(10,27,8,14,'#38456b');box(9,33,6,7,'#273558');
       r(11,34,3,1,'#9ac2df');line(17,28,20,36,2,ink);r(19,31,1,3,'#6d88a9');
     }
+    if(suit){
+      box(16,27,17,15,cloth);r(17,39,15,2,fold);
+      if(suit===1||suit===5){
+        r(23,28,4,12,ink);r(24,28,2,12,'#fff');
+        for(const x of [18,29])r(x,30,2,9,'#ffe192');
+        r(28,32,3,3,'#ffdb61');
+      }else if(suit===2||suit===7){
+        r(16,26,17,4,fold);r(20,28,10,3,cloth);r(21,30,1,6,'#fff');r(28,30,1,6,'#fff');
+        r(20,36,10,3,fold);r(22,36,6,1,cloth);
+      }else if(suit===3){
+        box(8,25,10,18,'#a96636');box(7,33,10,8,'#ec9e49');r(17,28,3,11,'#71432b');r(28,28,2,11,'#71432b');
+        box(23,33,5,4,'#fff5af');
+      }else if(suit===4){
+        line(18,26,25,33,3,'#ffdd85');line(31,26,25,33,3,'#ffdd85');
+        r(24,32,3,8,'#af2f3b');r(28,35,3,2,'#f0bd6c');
+      }else if(suit===6){
+        r(17,28,2,12,'#fff');r(30,28,2,12,'#fff');r(23,30,5,2,'#fff');r(26,32,2,6,'#fff');
+      }else{
+        for(let j=0;j<4;j++)r(15-j,32+j*3,20+j*2,3,j===3?'#e1ab40':fold);
+        r(24,28,2,15,'#ffe388');r(16,30,17,4,'#fff4cc');box(22,29,6,6,'#3ff4ff');
+      }
+    }
+    if(prop===1||suit===8){r(11,29,14,4,ink);r(12,30,12,2,'#ffbe48');r(10,31,5,8,'#d94f49')}
+    if(prop===2){line(18,28,33,40,2,ink);box(25,36,11,8,'#b6693d');r(27,38,7,2,'#ffd786')}
+    if(prop===3){line(20,27,24,37,2,ink);box(19,33,12,8,'#96b4db');box(23,34,6,6,'#405270')}
+    if(prop===4){box(16,32,15,11,'#9d303b');r(18,34,11,2,'#fff1cc');r(21,38,7,1,'#ffd679')}
     function arm(side){
       const shoulder=side===1?32:17;
       const ex=shoulder+(sport?side*4:side),ey=read?34:shoot?23:35;
       const wave=talk&&side===1&&beat<2;
-      const hx=shoot?37:read?side===1?39:26:wave?40:sport?side===1?37:11:shoulder+side*2-side*step;
-      const hy=shoot?11:read?35:wave?26+beat*2:sport?34+beat:41-Math.abs(step);
+      let hx=shoot?37:read?side===1?39:26:wave?40:sport?side===1?37:11:shoulder+side*2-side*step;
+      let hy=shoot?11:read?35:wave?26+beat*2:sport?34+beat:41-Math.abs(step);
+      if(gesture==='歡呼'||(gesture&&side===1)){
+        hx=gesture==='擊掌'?46:gesture==='揮手'?39+beat*2:24+side*19;
+        hy=gesture==='擊掌'?21+beat*3:gesture==='比讚'?30:13+beat;
+      }
       line(shoulder,29,ex,ey,6,ink);line(ex,ey,hx,hy,5,ink);
       line(shoulder,29,ex,ey,4,cloth);line(ex,ey,hx,hy,3,sport||coat===0?skin:fold);
-      box(hx-2,hy-2,5,5,skin);
+      box(hx-2,hy-2,5,5,skin);if(gesture==='比讚'&&side===1)r(hx-1,hy-6,3,5,skin);
     }
     arm(1);
     // Hair silhouettes and softly shaded face, in three-quarter view.
@@ -297,6 +330,18 @@ function createSkyCampus(){
       else{r(x-1,18,4,1,ink);r(x,18,3,4,ink);r(x,21,2,1,'#694453');r(x+1,18,1,1,'#fff')}
     }
     r(19,22,3,1,shade);r(31,22,2,1,shade);r(26,23,3,talk&&beat===0?2:1,'#a04a53');
+    if(mood===1||mood===4){
+      for(const x of [21,30]){r(x-1,18,5,4,skin);r(x-1,19,5,1,ink);r(x,18,3,1,ink)}
+      r(25,23,5,2,'#b23952');
+    }
+    if(mood===2){r(25,23,4,3,ink);r(26,24,2,1,'#ff8380')}
+    if(mood===3){r(29,18,5,4,skin);r(29,20,5,1,ink);r(25,23,5,1,ink);r(29,22,1,1,ink)}
+    if(mood===4)for(const x of [18,30]){r(x,21,5,2,'#ff96a3');r(x+1,21,2,1,'#ffd4c1')}
+    if(style===1)for(const x of [10,31]){box(x,4,9,10,mid);r(x+2,4,5,3,light);r(x,12,8,2,'#ff709f')}
+    if(style===2)for(let j=0;j<5;j++){box(12+j*5,7+j%2*2,7,7,mid);r(14+j*5,8+j%2*2,3,2,light)}
+    if(style===3){box(11,6,26,8,fold);r(14,4,20,4,cloth);r(11,10,26,3,cloth);box(21,1,7,5,'#fff8d1')}
+    if(suit===6){r(12,13,24,3,'#f9f4e9');r(29,13,3,3,'#fa595e')}
+    if(suit===8){r(14,7,21,3,'#fff3b1');for(const x of [15,23,31]){box(x,3,4,6,'#ffbf31');r(x+1,3,2,2,'#fffaeb')}}
     if(extra===1){
       for(const x of [18,28]){r(x,17,8,1,ink);r(x+1,22,6,1,ink);r(x,18,1,4,ink);r(x+7,18,1,4,ink);r(x+1,18,1,2,'#fff')}
       r(25,19,4,1,ink);
@@ -788,8 +833,84 @@ function createSkyCampus(){
     ['完成班務可累積全班建設點數，達標即自動落成。'],
     ...world.buildings.map(b=>[b.name+'　'+(b.date?b.date+' 已落成':'還差 '+(b.cost-world.points)+' 點')])]);
   };
+  function updateLife(data){
+    if(!data.life||!world?.life)return;
+    const {index,wear,route}=data.life;
+    if(!world.avatars[index])return;
+    world.avatars[index]=[...data.avatar,...wear];
+    const previous=world.life.routes[index];
+    if(route&&String(previous)!==String(route))world.life.since[route[0]-3]=animTime;
+    world.life.routes[index]=route;
+    const person=actors.find(a=>a.index===index);
+    if(person)person.look=world.avatars[index];
+  }
+  function lifePanel(body,data,run,exit){
+    const {index,unlocked,route,islands}=data.life,wear=data.life.wear.slice();
+    const suits=['經典制服','棒球外套','暖橘帽T','森林探險家','書屋學院服','星光樂團服','校隊球衣','班級帽T','天空之城禮服'];
+    const goals=['基本款','基本款','基本款','第一座天空橋','書屋 Lv.4','藝術文化島','運動競技島','完成 10 項任務','六座島全開通'];
+    const ready=()=>oldSlot&&world?.life&&world.avatars[index]&&!root.hidden;
+    const make=(parent,tag,text='',cls='')=>{
+      const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el;
+    };
+    const btn=(parent,name,fn,cls)=>{const b=make(parent,'button',name,cls);b.onclick=fn;return b};
+    const page=make(body,'div','','life-page'),card=make(page,'div','','life-profile');
+    const preview=make(card,'canvas');preview.width=154;preview.height=186;
+    const title=make(card,'strong'),place=make(card,'span'),location=make(card,'small');
+    const now=()=>{
+      if(!ready()){place.textContent='下課時開放漫遊';location.textContent='';return}
+      const a=cityTraffic(world,animTime)[index];
+      const island=islands.find(b=>b.id===a.id+3);
+      place.textContent=({queue:'等候中',school:'中央校園',visit:'活動中',out:'前往',back:'返回校園'})[a.phase]+(island?' · '+island.name:'');
+      location.textContent=a.phase==='queue'?'約 '+a.seconds+' 秒後出發':route?.[1]===oldSlot?'本節指定島嶼':'自由漫遊中';
+    };
+    now();
+    const refresh=setInterval(()=>{if(!page.isConnected){clearInterval(refresh);return}now()},1000);
+    const gesture=make(card,'select');gesture.setAttribute('aria-label','打招呼動作');
+    for(const value of ['揮手','歡呼','比讚','擊掌','合照'])gesture.add(new Option(value,value));
+    const find=btn(card,'找到我',()=>{
+      if(!ready())return;
+      const label=data.role,act=gesture.value;
+      exit();city.locate(index,label,act);
+    },'primary');
+    find.disabled=!ready();
+    const options=make(page,'div','','life-options');
+    make(options,'strong','Avatar 2.0　·　全班已解鎖 '+unlocked.filter(Boolean).length+' / '+suits.length);
+    function redraw(){
+      const g=preview.getContext('2d');g.clearRect(0,0,154,186);
+      avatar(g,[...data.avatar,...wear],77,177,5.3,1);
+      title.textContent=suits[wear[0]];
+    }
+    const fields=[['服裝',...suits],['表情','自然','開心','驚喜','眨眼','害羞'],['髮型變化','原造型','雙丸子','自然捲','毛帽'],['隨身物','無','圍巾','斜背包','相機','手帳']];
+    fields.forEach(([name,...values],i)=>{
+      const row=make(options,'label',name),select=make(row,'select');
+      values.forEach((v,j)=>{
+        const item=new Option(i?v:v+' · '+(unlocked[j]?'✓ ':'🔒 ')+goals[j],String(j));
+        item.disabled=!i&&!unlocked[j];select.add(item);
+      });
+      select.value=String(wear[i]);select.onchange=()=>{wear[i]=+select.value;redraw()};
+    });
+    redraw();
+    btn(options,'儲存穿搭',()=>run('outfit',{wear}),'primary');
+    const travel=make(page,'div','','life-travel');
+    make(travel,'strong','這節下課想去哪裡？');
+    make(travel,'small','每島四席，客滿輪候。下一節下課恢復自由漫遊。');
+    const choices=make(travel,'div');
+    for(const b of [{id:0,name:'自由漫遊',open:true},...islands]){
+      const selected=(route?.[1]===oldSlot?route[0]:0)===b.id;
+      const button=btn(choices,(b.open?'':'🔒 ')+b.name,()=>{
+        if(ready())run('travel',{island:b.id,slot:oldSlot});
+      },selected?'selected':'');
+      button.setAttribute('aria-pressed',String(selected));
+      button.disabled=!b.open||!ready();
+    }
+  }
   function populate(state){
+    const previousSlot=world?.life?.slot,previousSince=world?.life?.since;
     model=state;world=state.sky;
+    if(world.life){
+      world.life.slot=oldSlot;
+      world.life.since=previousSlot===oldSlot&&previousSince?previousSince:Array(6).fill(animTime);
+    }
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
     const key=JSON.stringify([world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
     if(key!==shown){
@@ -846,6 +967,6 @@ function createSkyCampus(){
     const note=el('homeTasks').querySelector('p')?.lastChild?.textContent||el('homeTasks').textContent;
     el('skyNote').textContent=note;
   }
-  return {tick,hide,editor,ballotView};
+  return {tick,hide,editor,ballotView,lifePanel,updateLife};
 }
 if(typeof document!=='undefined')window.SkyCampus=createSkyCampus();
