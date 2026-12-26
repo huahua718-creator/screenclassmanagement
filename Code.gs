@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.23.3';
+const CLASS_RELEASE_ = '2026.12.24.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -2023,9 +2023,11 @@ function cityPlan_(rows,history,buildings){
     const b=buildings.find(b=>b.id===base);
     if(level===2)b.level=b.date?1:0;
     const eligible=b.level===level-1;
+    // All four finishes share a level. Completing one retires its siblings.
+    const completed=styles.some(style=>built.has(name+'・'+style));
     for(const [j,style] of styles.entries()){
       const key=name+'・'+style,date=built.get(key)||'';
-      projects.push({id:9+(i-6)*4+j,name:key,cost:settings.cost,base,style,level,date,disabled:settings.disabled||!eligible});
+      projects.push({id:9+(i-6)*4+j,name:key,cost:settings.cost,base,style,level,date,disabled:settings.disabled||!eligible||completed});
       if(date&&eligible){b.level=level;b.style=style}
     }
   });

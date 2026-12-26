@@ -159,3 +159,31 @@ test('weekly missions persist on reopening, award once and exclude future days',
  assert.equal(check('2026-12-21',a.awards).awards.length,0);
  assert.equal(check('2026-12-28',a.awards).tasks[0].done,false);
 });
+test('completed tiers retire every finish, including after a reload',()=>{
+ const rows=g.cityDefaults_(),history=[];
+ const buildings=[0,1,2].map(id=>({id,date:'2026-12-23'}));
+ for(const [i,[name]] of rows.entries()){
+   const row=[];row[6]='已落成';row[7]=name+(i<6?'':'・玻璃');row[9]='2026-12-23';history.push(row);
+ }
+ for(let i=0;i<2;i++){
+   const plan=g.cityPlan_(rows,history,buildings);
+   assert.equal(plan.projects.filter(p=>!p.date&&!p.disabled).length,0);
+   assert.ok(buildings.every(b=>b.level===4));
+ }
+ history.pop();
+ const partial=g.cityPlan_(rows,history,buildings).projects.filter(p=>!p.date&&!p.disabled);
+ assert.equal(partial.length,4);assert.ok(partial.every(p=>p.level===4&&p.base===2));
+});
+test('six island stages render animated visitors across a full play cycle',()=>{
+ let calls=0;
+ const pen=new Proxy({createLinearGradient:()=>({addColorStop(){}})},{get:(obj,k)=>obj[k]||(()=>{})});
+ const canvas=()=>({getContext:()=>pen});
+ const ctx=vm.createContext({document:{createElement:canvas}});
+ vm.runInContext(readFileSync(new URL('../city.js',import.meta.url),'utf8'),ctx);
+ for(let id=0;id<6;id++){
+   let t=0;const visitors=[[0],[1],[2],[3]];
+   const draw=ctx.islandStage(canvas(),id,{city:{season:'冬'},avatars:visitors},(_,look,x,y)=>{assert.ok(visitors.includes(look)&&Number.isFinite(x+y));calls++},()=>t);
+   for(t=0;t<9;t+=.25)draw();
+ }
+ assert.equal(calls,6*36*4);
+});
