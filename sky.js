@@ -675,6 +675,7 @@ function createSkyCampus(){
     ctx.clearRect(0,0,map.width,map.height);
     cast=actors.map(a=>skyTrip(a,animTime,actors.length));
     for(const b of world.buildings)if(b.date)exterior(b,cast.filter(a=>a.id===b.id));
+    civicScene(ctx,world,animTime);
     const project=skyProject(world);
     if(project&&project.id<3)construction(project);
     paintFocus();
@@ -775,6 +776,7 @@ function createSkyCampus(){
     d.showModal();
   }
   el('skyMore').onclick=()=>dialog('工具箱',[
+    ...(world?.town?[['班級提案與投票',()=>campusDesk(true,'班級提案')]]:[]),
     ['倒數計時',openCountdownTool],['碼表',openStopwatchTool],['課堂抽籤',openLotteryTool],
     ['座位表',openSeating],['班級提醒',openReminders],['今日作息',click('livePeriod')],
     ['值日輪值',click('dutyCard')],['更新資料',click('homeRefresh')],
@@ -795,7 +797,8 @@ function createSkyCampus(){
       const card=add(cards,'div','',won?'sky-won':'');
       const c=add(card,'canvas','');c.width=300;c.height=250;
       const g=c.getContext('2d');
-      if(b.id<3)building(g,b.id,150,224);
+      if(b.id>=45)civicArt(g,(b.id-45)%6,150,184,1+Math.floor((b.id-45)/6),0,4);
+      else if(b.id<3)building(g,b.id,150,224);
       else if(b.id<9){g.scale(2.2,2.2);cityArt(g,b.id,68,63,world?.city?.season)}
       else building(g,Math.floor((b.id-9)/12),150,224,{level:2+Math.floor((b.id-9)%12/4),style:b.name.split('・')[1]});
       add(card,'strong',b.name);

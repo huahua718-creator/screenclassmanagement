@@ -239,3 +239,38 @@ test('30 requests rotate fairly through four places and expire at next break',()
  assert.equal(visitors.size,30);
  w.life.slot='b';assert.ok(g.cityTraffic(w,5).some(a=>a.id===0));
 });
+test('V3.9 council restricts review, hides results, blocks duplicates and tracks execution',()=>{
+ const ctx=vm.createContext({});vm.runInContext(readFileSync(new URL('../Code.gs',import.meta.url),'utf8'),ctx);ctx.routineDigest_=JSON.stringify;
+ const cfg=[['開放提案','是'],['審核代號','chief'],['執行代號','rep'],['提案類別','活動'],['最低票數','2']];
+ const a={seat:'01'},b={seat:'02'},chief={staff:['班長','chief'],role:'班長'},rep={staff:['副班長','rep'],role:'副班長'};
+ const rules=w=>ctx.councilRules_(cfg,w);
+ let rows=[];
+ const act=(who,input,stamp='2026-12-26 10:00:00')=>rows=[ctx.councilChange_(rows,rules(who),who,['01','02'],{id:'p',...input},stamp,'p')];
+ const view=w=>ctx.councilView_(rows,w,rules(w));
+ const submit={op:'propose',category:'活動',title:'週五',note:'選活動',options:['電影','桌遊']};
+ assert.throws(()=>act(a,{...submit,title:'=1'}));
+ act(a,submit);assert.equal(view(b).length,0);
+ const review={op:'reviewProposal',approve:true};
+ assert.throws(()=>act(rep,review));act(chief,review);
+ const vote={op:'castProposal',version:view(a)[0].version,choice:0};
+ assert.throws(()=>act(a,{...vote,choice:2}));assert.throws(()=>act(a,vote,'2026-12-29 10:00:00'));
+ act(a,vote);assert.equal(view(chief)[0].counts,null);assert.throws(()=>act(a,vote));
+ const copy=rows[0].slice();ctx.councilClose_(copy,'now');assert.equal(copy[7],'未達門檻');
+ act(b,{...vote,choice:1});assert.equal(view(b)[0].status,'平手');
+ rows=[];act(a,submit);act(chief,review);act(a,vote);act(b,vote);
+ assert.equal(view(b)[0].result,'電影');
+ const finish={op:'finishProposal',note:'已辦理'};assert.throws(()=>act(chief,finish));act(rep,finish);assert.equal(view(a)[0].status,'已完成');
+});
+test('V3.9 repeatable projects require max campus and retain prior levels and charges',()=>{
+ const ctx=vm.createContext({});vm.runInContext(readFileSync(new URL('../Code.gs',import.meta.url),'utf8'),ctx);ctx.routineDigest_=JSON.stringify;
+ const world={buildings:[{id:0,level:3,date:'ok'}],points:150};
+ const rows=ctx.civicDefaults_(),history=[],plans=Array(6).fill({date:'ok'});
+ const town=()=>ctx.civicPlan_(rows,history,world,plans);
+ assert.ok(town().extras.every(p=>p.disabled));world.buildings[0].level=4;
+ for(let i=0;i<2;i++){
+   world.projects=town().extras;
+   const run=ballot=>ctx.skyElection_(world,['01'],[String(i),'開放','','1',''],history,'2026-12-26 12:00:00','01',ballot);
+   const v=run().vote;const result=run({version:v.version,choice:45+i*6});history.push(result.write);
+   assert.equal(result.vote.balance,150-40*(i+1));assert.equal(town().levels[0].tier,i+1);
+ }
+});

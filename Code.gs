@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.26.1';
+const CLASS_RELEASE_ = '2026.12.26.2';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1837,6 +1837,13 @@ function campusTabs_(tab,ss){
   create('異常回報',['時間','類型','說明','回報人','狀態','處理時間','編號']);
   create('自主紀錄',['日期','座號','工作代碼','項目','時間']);
   create('班務日結',['日期','完成','工作總數','幹部完成','幹部任務']);
+  create('議事設定',['設定','值','說明'],[
+    ['開放提案','是','填否可暫停新提案'],['每人待決上限','2','待審或表決中的件數'],
+    ['投票時數','48','通過審核起 1 至 720 小時'],['最低票數','1','最低參與人數，開放時鎖定'],
+    ['審核代號','','幹部名冊 B 欄，逗號分隔，空白限教師'],
+    ['執行代號','','可結案的幹部代號，逗號分隔'],['提案類別','班級活動,共同獎勵,學習目標,校園設計,其他','逗號分隔']]);
+  create('班級提案',['識別碼','提出時間','座號','類別','提案','說明','選項','狀態','截止時間','最低票數','已投座號','彙總票數','決議','審核者','處理說明','更新時間','執行者']);
+  create('城市建設',['建設名稱（固定）','每次造價','開放／停用','展示／隱藏'],civicDefaults_());
   create('校園生活',['座號','服裝','表情','髮飾造型','隨身物','目的地','下課時段']);
   create('休閒偏好',['座號','偏好（隨機／運動／閱讀／悠閒／社交／探索）']);
   create('校園角色',['座號','髮型','髮色','膚色','服裝','配件','更新時間']);
@@ -2104,7 +2111,8 @@ function skyElection_(world,roster,config,history,now,seat,ballot){
   const row=index>=0?history[index].slice():[name,JSON.stringify(options),'','0','0','0','投票中','','0','',''];
   const used=new Set(row[2].split(',').filter(Boolean));
   const counts=row.slice(3,6).map(Number).concat(JSON.parse(row[11]||'[]'));
-  while(counts.length<list.length)counts.push(0);
+  const maxId=Math.max(...list.map(b=>b.id));
+  while(counts.length<=maxId)counts.push(0);
   if(counts.some(n=>!Number.isSafeInteger(n)||n<0)||counts.reduce((a,b)=>a+b,0)!==used.size)
     throw Error('請檢查建設票箱票數');
   const version=routineDigest_([row[0],options]);
@@ -2153,11 +2161,110 @@ function skyElection_(world,roster,config,history,now,seat,ballot){
   return {vote,used,index,write:changed?row:null};
 }
 
+function civicDefaults_(){
+  return ['星光天空橋','校園彩磚','班級旗幟','花園長椅','雲朵吉祥物','流星慶典'].map((n,i)=>[n,String(40+i*10),'開放','展示']);
+}
+// Preserve past tier IDs and costs even after price changes or sorting.
+function civicPlan_(rows,history,world,projects){
+  const complete=world.buildings.every(b=>b.level===4)&&projects.slice(0,6).every(p=>p.date);
+  const levels=[],extras=[];
+  civicDefaults_().forEach(([name],i)=>{
+    const row=rows.find(r=>r[0]===name);
+    let tier=1;
+    const dates=new Map(history.filter(r=>r[6]==='已落成').map(r=>[r[7],r[9]]));
+    while(dates.has(name+'・'+tier))tier++;
+    const cost=Number(row?.[1]);
+    for(let j=1;j<=tier;j++){
+      const key=name+'・'+j;
+      extras.push({id:45+i+(j-1)*6,name:key,date:dates.get(key)||'',cost,
+        disabled:!complete||row?.[2]!=='開放'||!Number.isSafeInteger(cost)||cost<1});
+    }
+    levels.push({name,tier:tier-1,visible:row?.[3]!=='隱藏'});
+  });
+  return {levels,complete,extras};
+}
+
+function councilRules_(rows,who){
+  const cfg=Object.fromEntries(rows);
+  const list=k=>String(cfg[k]||'').split(/[,，、]/).map(x=>x.trim()).filter(Boolean);
+  const num=(k,d,max)=>Number.isInteger(+cfg[k])&&+cfg[k]>0&&+cfg[k]<=max?+cfg[k]:d;
+  const can=k=>!!who.teacher||!!who.staff&&list(k).includes(who.staff[1]);
+  return {enabled:cfg['開放提案']==='是',limit:num('每人待決上限',2,99),
+    hours:num('投票時數',48,720),minimum:num('最低票數',1,999),
+    review:can('審核代號'),execute:can('執行代號'),categories:list('提案類別').slice(0,12)};
+}
+function councilClose_(row,stamp){
+  const counts=JSON.parse(row[11]),total=counts.reduce((s,n)=>s+n,0),top=Math.max(...counts);
+  row[7]=total<+row[9]?'未達門檻':counts.filter(n=>n===top).length!==1?'平手':'待執行';
+  row[12]=row[7]==='待執行'?JSON.parse(row[6])[counts.indexOf(top)]:'';
+  row[15]=stamp;
+}
+function councilChange_(rows,rules,who,seats,input,stamp,uuid){
+  const {seat,role}=who,op=input.op;
+  if(op==='propose'){
+    if(!seat||!seats.includes(seat)||!rules.enabled||!rules.categories.includes(input.category))throw Error('請確認提案權限與類別');
+    if(rows.filter(r=>r[2]===seat&&['待審核','表決中'].includes(r[7])).length>=rules.limit)throw Error('已達待決上限');
+    if(!Array.isArray(input.options)||input.options.length<2||input.options.length>4)throw Error('請提供 2 至 4 個選項');
+    const options=input.options.map(workTitle_),title=workTitle_(input.title);
+    if(new Set(options).size!==options.length||rows.some(r=>r[4]===title&&['待審核','表決中'].includes(r[7])))throw Error('提案或選項重複');
+    return [uuid,stamp,seat,input.category,title,workTitle_(input.note),JSON.stringify(options),'待審核','','','',JSON.stringify(options.map(()=>0)),'','','',stamp,''];
+  }
+  const original=rows.find(r=>r[0]&&r[0]===input.id);
+  if(!original)throw Error('找不到提案');
+  const row=original.slice(),status=row[7],choices=JSON.parse(row[6]),counts=JSON.parse(row[11]);
+  const used=new Set(row[10].split(',').filter(Boolean));
+  if(counts.length!==choices.length||counts.some(n=>!Number.isSafeInteger(n)||n<0)||counts.reduce((s,n)=>s+n,0)!==used.size)throw Error('請檢查提案票數');
+  if(op==='reviewProposal'&&rules.review&&status==='待審核'){
+    if(typeof input.approve!=='boolean')throw Error('請選擇審核結果');
+    row[13]=role;row[7]=input.approve?'表決中':'退回';
+    if(input.approve){
+      row[8]=new Date(Date.parse(stamp.replace(' ','T')+'Z')+rules.hours*3600000).toISOString().slice(0,19).replace('T',' ');
+      row[9]=String(rules.minimum);
+    }else row[14]=workTitle_(input.note);
+  }else if(op==='castProposal'&&seat&&seats.includes(seat)&&status==='表決中'){
+    if(stamp>=row[8])throw Error('已截止，請更新');
+    if(used.has(seat))throw Error('此案已投票');
+    if(!Number.isInteger(input.choice)||input.choice<0||input.choice>=choices.length||input.version!==routineDigest_([row[0],row[4],row[5],row[6]]))throw Error('選項已變更，請更新');
+    used.add(seat);counts[input.choice]++;row[10]=[...used].sort().join(',');row[11]=JSON.stringify(counts);
+    if(seats.every(s=>used.has(s)))councilClose_(row,stamp);
+  }else if(op==='closeProposal'&&rules.review&&status==='表決中'){
+    councilClose_(row,stamp);
+  }else if(op==='finishProposal'&&rules.execute&&status==='待執行'){
+    row[14]=workTitle_(input.note);row[7]='已完成';row[16]=role;
+  }else throw Error('沒有權限或提案狀態已更新');
+  row[15]=stamp;
+  return row;
+}
+function councilView_(rows,who,rules){
+  return rows.filter(r=>r[0]&&(rules.review||r[2]===who.seat||!['待審核','退回'].includes(r[7]))).reverse().map(r=>{
+    const voted=r[10].split(',').filter(Boolean);
+    return {id:r[0],category:r[3],title:r[4],note:r[5],options:JSON.parse(r[6]),status:r[7],until:r[8],
+      version:routineDigest_([r[0],r[4],r[5],r[6]]),minimum:r[9],cast:voted.length,voted:voted.includes(who.seat),
+      mine:r[2]===who.seat,result:r[12],comment:r[14],counts:['待審核','表決中','退回'].includes(r[7])?null:JSON.parse(r[11])};
+  });
+}
+function councilDesk_(c,who,input,stamp){
+  const sheet=c.ss.getSheetByName('班級提案'),rows=classRows_(sheet,17);
+  const rules=councilRules_(campusRead_(c.ss,'議事設定',2),who);
+  function write(row,i){
+    sheet.getRange(i+2,1,1,17).setNumberFormat('@').setValues([row]);rows[i]=row;
+  }
+  rows.forEach((r,i)=>{
+    if(r[7]==='表決中'&&stamp>=r[8]){councilClose_(r,stamp);write(r,i)}
+  });
+  if(input.op&&input.op!=='read'){
+    const row=councilChange_(rows,rules,who,c.seats,input,stamp,Utilities.getUuid());
+    write(row,input.op==='propose'?rows.length:rows.findIndex(r=>r[0]===row[0]));
+  }
+  return {...rules,items:councilView_(rows,who,rules),rights:who.rights||[],total:c.seats.length};
+}
 function skyBallot_(c,world,seat='',ballot=null){
   const sheet=c.ss.getSheetByName('建設票箱');
   const history=classRows_(sheet,12);
   c.cityRows=c.cityRows||campusRead_(c.ss,'天空擴建',3);
-  world.projects=cityPlan_(c.cityRows,history,world.buildings).projects;
+  const plans=cityPlan_(c.cityRows,history,world.buildings).projects;
+  const civic=c.civic||campusRead_(c.ss,'城市建設',4);c.civic=civic;
+  world.projects=plans.concat(civicPlan_(civic,history,world,plans).extras);
   const config=c.ss.getSheetByName('建設投票').getRange('A2:E2').getDisplayValues()[0].map(s=>s.trim());
   const now=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
   const result=skyElection_(world,c.seats,config,history,now,seat,ballot);
@@ -2171,6 +2278,8 @@ function skyBallot_(c,world,seat='',ballot=null){
   }
   const buildings=c.ss.getSheetByName('校園建設');
   for(const b of world.buildings)if(b.fresh)buildings.getRange(b.index+2,3).setNumberFormat('@').setValue(b.date);
+  const town=civicPlan_(civic,history,world,plans);
+  world.town={complete:town.complete,levels:town.levels};
   c.cityHistory=history;
   world.vote=result.vote;
   c.voted=result.used;
@@ -2337,7 +2446,11 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   const issues=ss.getSheetByName('異常回報'),items=state.routine.items;
   const op=input.op||'read';
   if(op!=='read'&&input.day!==today)throw Error('日期已更新，請重新登入');
-  if(op==='outfit'||op==='travel'){
+  const councilOp=['propose','reviewProposal','castProposal','closeProposal','finishProposal'].includes(op);
+  if(op==='read'||councilOp)out.council=councilDesk_(c,who,input,stamp);
+  if(councilOp){
+    // Council writes and reads share the existing planner lock.
+  }else if(op==='outfit'||op==='travel'){
     skyLifeSave_(c,state.sky,seat,input);
   }else if(op==='vote'){
     if(!seat||!state.sky)throw Error('請使用學生帳號投票');
@@ -2406,6 +2519,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
       .map(({title,date,done,total,subject,owner})=>({title,date,done,total,subject,owner}));
     out.alerts=alerts.filter(r=>out.works.some(w=>w.title===r.title&&w.date===r.date)).map(r=>teacher?r:{...r,flag:false});
   }
+  if(!out.council)out.council=councilDesk_(c,who,{op:'read'},stamp);
   if(teacher){
     out.issues=classRows_(issues,7).filter(r=>r[4]==='待處理');
     out.candidates=c.candidates;out.week=week;out.weeks=campusRead_(ss,'班級週報',11).slice(-6);

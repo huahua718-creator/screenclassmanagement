@@ -51,7 +51,7 @@ function campusDesk(student=false,initial=''){
       for(const title of data.legacy)line('尚待補交 · '+title);
     }else{
       heading('收件進度');
-      body.append(button('前往收作業與補交',()=>{box.close();openWorkDesk()}));
+      if(!data.council||data.council.rights.some(k=>['收作業','補交'].includes(k)))body.append(button('前往收作業與補交',()=>{box.close();openWorkDesk()}));
     }
     for(const w of data.works){
       const controls=[];
@@ -122,12 +122,103 @@ function campusDesk(student=false,initial=''){
     heading('近期補交');
     for(const [seat,title,d,end] of data.history.reverse())line(seat+' 號 · '+title+' · '+end+' 補交 · '+Math.max(0,(Date.parse(end)-Date.parse(d))/86400000)+' 天');
   }
+  function council(){
+    const c=data.council;
+    const page=node('div','','civic-page');body.append(page);
+    const add=(parent,tag,text,cls='')=>{const n=node(tag,text,cls);parent.append(n);return n};
+    const hero=add(page,'div','','civic-hero');
+    add(hero,'strong','班級議事廳');
+    add(hero,'span',c.items.filter(p=>p.status==='表決中').length+' 案表決中　·　一人一票');
+    if(student&&c.enabled){
+      const form=add(page,'details','','civic-form');
+      add(form,'summary','＋ 提出新議題');
+      const field=(label,tag='input')=>{
+        const wrapper=add(form,'label',label);
+        const n=add(wrapper,tag);n.maxLength=60;return n;
+      };
+      const cat=field('類別','select');
+      c.categories.forEach(t=>cat.add(new Option(t,t)));
+      const title=field('主題'),note=field('說明');
+      const opts=Array.from({length:4},(_,i)=>field('選項 '+(i+1)+(i>1?'（選填）':'')));
+      add(form,'small','每欄最多 60 字。避免個資，送審後由老師或指定幹部決定是否公開。');
+      form.append(button('送交審核',()=>{
+        const options=opts.map(o=>o.value.trim()).filter(Boolean);
+        if(!title.value.trim()||!note.value.trim()||options.length<2){status.textContent='請填主題、說明及至少兩個選項';return}
+        run('propose',{category:cat.value,title:title.value,note:note.value,options});
+      },'primary'));
+    }
+    if(!c.items.length)add(page,'p','目前沒有議題。');
+    const order=['待審核','表決中','待執行'];
+    for(const p of [...c.items].sort((a,b)=>(order.includes(a.status)?order.indexOf(a.status):3)-(order.includes(b.status)?order.indexOf(b.status):3))){
+      const card=add(page,'article','','civic-item'),meta=add(card,'div','','civic-meta');
+      add(meta,'b',p.status);add(meta,'span',p.category+(p.mine?'　·　我的提案':''));
+      add(card,'h3',p.title);add(card,'p',p.note);
+      const live=p.status==='表決中';
+      if(p.until)add(card,'small',p.cast+' / '+c.total+' 人參與　·　至少 '+p.minimum+' 票　·　'+(live?'截止 ':'原訂截止 ')+p.until.slice(0,16));
+      const list=add(card,'div','','civic-options');
+      p.options.forEach((option,choice)=>{
+        if(live&&student&&!p.voted){
+          list.append(button(option,()=>{
+            if(confirm('投給「'+option+'」？送出後無法更改。'))run('castProposal',{id:p.id,choice,version:p.version});
+          }));
+        }else{
+          const row=add(list,'div',option,p.result===option?'winner':'');
+          if(p.counts)add(row,'b',p.counts[choice]+' 票');
+        }
+      });
+      if(live)add(card,'p',(p.voted?'已投票，':'')+'開票後公布各選項票數。');
+      if(p.result)add(card,'strong','班級決議　'+p.result);
+      if(p.comment)add(card,'p','處理紀錄　'+p.comment);
+      const noteAction=(op,label,placeholder)=>{
+        const n=add(card,'input');n.maxLength=60;n.placeholder=placeholder;n.setAttribute('aria-label',placeholder);
+        card.append(button(label,()=>{
+          if(!n.value.trim()){status.textContent=placeholder;return}
+          run(op,{id:p.id,approve:false,note:n.value});
+        }));
+      };
+      if(c.review&&p.status==='待審核'){
+        card.append(button('核准並開放表決',()=>run('reviewProposal',{id:p.id,approve:true}),'primary'));
+        noteAction('reviewProposal','退回提案','請填寫退回原因');
+      }
+      if(c.review&&live)card.append(button('提前開票',()=>{if(confirm('確定結束表決並開票？'))run('closeProposal',{id:p.id})},'primary'));
+      if(c.execute&&p.status==='待執行')noteAction('finishProposal','完成結案','請填寫執行結果');
+    }
+  }
+  function officerHome(){
+    const c=data.council,can=k=>c.rights.includes(k);
+    const jobs=data.tasks.filter(t=>t.status==='待完成'||t.status==='已完成'&&t.review!=='自主');
+    const review=c.items.filter(p=>c.review&&p.status==='待審核');
+    const execution=c.items.filter(p=>c.execute&&p.status==='待執行');
+    const page=node('div','','civic-page');body.append(page);
+    const hero=node('div','','civic-hero');hero.append(node('strong',data.role),node('span',data.today+'　工作中心'));page.append(hero);
+    const rights=[...c.rights,...(c.review?['議案審核']:[]),...(c.execute?['執行結案']:[]),...(data.roll?['點名']:[])];
+    const tags=node('div','','civic-meta');rights.forEach(t=>tags.append(node('b',t)));page.append(tags);
+    const grid=node('div','','civic-grid');page.append(grid);
+    const go=tab=>()=>{active=tab;draw()};
+    const jump=id=>()=>{box.close();document.getElementById(id).click()};
+    const card=(title,hint,fn)=>{
+      const b=button('',fn);b.append(node('strong',title),node('span',hint));grid.append(b);
+    };
+    card('今日工作',jobs.length+' 項待辦或待確認',go('任務'));
+    card('議事廳',review.length+' 待審　'+execution.length+' 待執行',go('班級提案'));
+    if(data.roll)card('出缺席','確認學生到班情形',go('點名'));
+    if(can('調課')||can('修正課表'))card('課表管理','調整本週課程',jump('scheduleCard'));
+    if(can('輪值'))card('值日管理','安排順延或代班',jump('dutyCard'));
+    if(can('收作業')||can('補交'))card('作業追蹤',data.works.length+' 份作業　'+data.alerts.length+' 筆提醒',()=>{box.close();openWorkDesk()});
+    if(data.canReport)card('異常回報','回報設備與班務問題',go('回報'));
+    for(const p of [...review,...execution])page.append(button(p.status+'　'+p.title,go('班級提案')));
+    for(const job of jobs)page.append(button(job.status+'　'+job.label,go('任務')));
+  }
   function draw(){
     nav.replaceChildren();body.replaceChildren();
     const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
     if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,(look,preference)=>run('avatar',{look,preference}),data.preference)]);
     if(student&&data.vote&&window.SkyCampus)tabs.splice(1,0,['建設投票',()=>SkyCampus.ballotView(body,data.vote,choice=>run('vote',{choice,version:data.vote.version}))]);
     if(student&&data.life&&window.SkyCampus?.lifePanel)tabs.splice(1,0,['我的校園生活',()=>SkyCampus.lifePanel(body,data,run,()=>box.close())]);
+    if(data.council){
+      if(!student)tabs.unshift(['工作中心',officerHome]);
+      tabs.splice(1,0,['班級提案',council]);
+    }
     if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));

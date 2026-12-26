@@ -17,3 +17,28 @@
 #cdLogin input,.cd-line input:not([type=checkbox]){flex:1;min-width:8em}
 #cdLogin [name=seat]{max-width:6em}
 @media(max-height:800px){#mainScreen.planner-on .day-clock time{font-size:clamp(36px,7vh,60px)}#mainScreen.planner-on .day-clock{padding:10px 5%}#mainScreen.planner-on .day-heading{margin:4px 5%}#mainScreen.planner-on .day-panel{overflow:auto}#homeTasks{min-height:88px}}
+.campus-desk:has(.civic-page){width:min(1120px,96vw);font-size:clamp(16px,1.19vw,22px);padding:clamp(12px,1.5vw,26px)}
+.campus-desk:has(.civic-page) nav{z-index:1}
+.civic-page{display:grid;gap:14px;margin-top:14px;overflow-wrap:anywhere}
+.civic-hero,.civic-meta{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.civic-hero{justify-content:space-between;color:#e0fff5;background:linear-gradient(120deg,#133954,#13675e);border-radius:16px;padding:20px}
+.civic-hero strong{font-size:1.3em;color:white}
+.civic-meta b{background:#d6f4ee;color:#07584e;padding:6px 14px;border-radius:20px}
+.civic-grid,.civic-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.civic-grid button,.civic-item,.civic-form{background:white;border:1px solid #c8dbe6;border-radius:16px;padding:18px}
+.civic-grid button{display:grid;gap:8px;text-align:left;background:white;color:#1a405e;min-height:110px}
+.civic-grid button strong{font-size:1.16em;color:#11665e}
+.civic-grid button:hover,.civic-options button:hover{background:#dcf6f2}
+.civic-options{margin:14px 0}
+.civic-options div{padding:14px;background:#edf4fb;border-radius:12px;display:flex;gap:10px;justify-content:space-between}
+.civic-options div.winner{background:#c4f7db;color:#105439}
+.civic-options b{white-space:nowrap}
+.civic-form summary{cursor:pointer;color:#126558}
+.civic-form label{display:flex;align-items:center;gap:12px;margin:10px 0}
+.civic-form input,.civic-form select{flex:1;min-width:0}
+.civic-form small,.civic-item small{display:block;color:#43617b;margin:10px 0}
+.civic-item input,.civic-item button{margin:6px}
+.civic-item h3,.civic-item p{margin:10px 0}
+.civic-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
+.civic-gallery canvas{max-height:17vh}
+@media(max-width:620px){.civic-gallery{grid-template-columns:1fr 1fr}}

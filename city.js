@@ -115,6 +115,60 @@ function cityTraffic(world,t){
       face:phase==='visit'?(chair%2?-1:1):side*(phase==='back'?-1:1)};
   });
 }
+// A tier changes the accent palette, with the running total kept in the ledger.
+function civicArt(g,id,x,y,tier,t,scale=1){
+  const ink='#17264a',gold='#ffd569',light='#fff7df';
+  const color=['#17988b','#e95576','#8064d4','#dd8125','#3984de'][(tier-1)%5];
+  g.save();g.translate(Math.round(x),Math.round(y));g.scale(scale,scale);
+  function r(a,b,w,h,c){g.fillStyle=c;g.fillRect(Math.round(a),Math.round(b),w,h)}
+  function box(a,b,w,h,c){r(a-1,b-1,w+2,h+2,ink);r(a,b,w,h,c)}
+  function sparkle(a,b,c){r(a-1,b-5,2,10,c);r(a-5,b-1,10,2,c);r(a-2,b-2,4,4,c)}
+  if(id===0){
+    for(let i=-24;i<=24;i+=4){
+      const h=-9-Math.round(i*i/55);
+      box(i,h,4,6,gold);
+      if(i%12===0){box(i,h-10,2,10,color);sparkle(i+1,h-11,light)}
+    }
+  }else if(id===1){
+    for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+      const a=(i-j)*7,b=-28+(i+j)*4;
+      for(let k=-4;k<=4;k++)r(a-7+Math.abs(k)*2,b+k,Math.max(1,15-4*Math.abs(k)),1,(i+j)%2?color:light);
+    }
+  }else if(id===2){
+    box(-16,-39,3,40,gold);box(-21,-2,13,3,ink);
+    for(let j=0;j<32;j++){
+      const h=-36+2*Math.sin(t*3+j*.24);
+      r(j-13,h,1,21,ink);r(j-13,h+1,1,19,color);r(j-13,h+16,1,2,gold);
+    }
+    sparkle(2,-27,light);
+  }else if(id===3){
+    for(const a of [-17,14])box(a,-23,3,24,ink);
+    for(let j=0;j<3;j++){box(-21,-25+j*7,42,5,color);r(-20,-25+j*7,40,1,light)}
+    box(-24,-8,48,5,'#f8be64');
+  }else if(id===4){
+    const z=Math.round(Math.sin(t*3)*3);g.translate(0,z);
+    box(-11,-32,21,24,light);box(-21,-25,41,16,light);box(-16,-14,31,9,light);
+    r(-10,-27,19,20,light);r(-18,-22,36,11,light);
+    for(const a of [-8,6])box(a,-21,2,3,ink);
+    r(-2,-16,5,2,ink);r(-14,-16,5,2,'#ff94ab');r(10,-16,5,2,'#ff94ab');box(-11,-7,23,4,color);
+    sparkle(16,-31,gold);
+  }else{
+    for(let i=0;i<3;i++){
+      for(let j=0;j<17;j++)r(-18+i*15-j,-30+i*9+j*.6,3,2,color);
+      sparkle(-18+i*15,-30+i*9,gold);
+    }
+  }
+  g.restore();
+}
+function civicScene(g,world,t){
+  for(const [i,b] of (world.town?.levels||[]).entries()){
+    if(!b.visible||!b.tier)continue;
+    const [x,y]=[[0,0],[680,854],[452,480],[956,833],[1188,818],[0,0]][i];
+    if(i===0)continue;
+    if(i===5)civicArt(g,i,1550-(t*143)%1700,54+(t*143)%1700*.12,b.tier,t,2);
+    else civicArt(g,i,x,y,b.tier,t,2.3);
+  }
+}
 function cityLandscape(world){
   const c=document.createElement('canvas');c.width=1600;c.height=840;
   const g=c.getContext('2d'),{season,islands}=world.city;
@@ -180,6 +234,15 @@ function cityLandscape(world){
       }
     }
     path(-11,1,'#534064');path(4,1,'#734041');
+    const lights=world.town?.levels[0];
+    if(lights?.visible&&lights.tier){
+      path(-11,2,['#ffc135','#84f1ff','#ff9bd6'][(lights.tier-1)%3]);
+      for(let j=0;j<=7;j++){
+        const [a,z]=at(start+(end-start)*j/7,-11);
+        g.fillStyle='#ffef96';g.fillRect(a-1,z-5,3,11);g.fillRect(a-5,z-1,11,3);
+        g.fillStyle='white';g.fillRect(a-1,z-1,3,3);
+      }
+    }
   });
   return c;
 }
@@ -236,7 +299,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     panel.querySelector('b').textContent=w.title+'　·　我們的天空之城';
     const body=panel.querySelector('section');body.replaceChildren();draw=null;
     const nav=make(body,'div','','city-nav');
-    ['群島地圖','建築升級','共同任務','回憶館'].forEach((label,i)=>action(nav,label,()=>show(i),i===tab?'chosen':''));
+    ['群島地圖','建築升級','共同任務','回憶館',...(w.town?['城市建設']:[])].forEach((label,i)=>action(nav,label,()=>show(i),i===tab?'chosen':''));
     const page=make(body,'div','','city-page');
     const footer=make(body,'div','','city-foot');
     const project=w.vote?.status==='集資中'?w.vote:null;
@@ -289,6 +352,16 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       }
       make(footer,'span','逐級擴建　·　木造、學院、玻璃、魔法四種外觀');
       action(footer,'投票選外觀',vote);
+    }else if(tab===4){
+      const cards=make(page,'div','','city-cards civic-gallery');
+      w.town.levels.forEach((b,i)=>{
+        const card=make(cards,'div'),c=make(card,'canvas');c.width=240;c.height=132;
+        civicArt(c.getContext('2d'),i,120,112,b.tier||1,0,2.4);
+        make(card,'strong',b.name);
+        make(card,'div',b.tier?'Lv.'+b.tier+(b.visible?' · 已展示':' · 已收藏'):'尚未建設');
+      });
+      make(footer,'span',w.town.complete?'全城滿級　·　每輪可再提升一級，外觀隨等級變化':'六島通橋且三棟建築滿級後開放');
+      action(footer,'建設投票',vote);
     }else if(tab===2){
       for(const a of city.tasks){
         const row=make(page,'div','','city-line');
@@ -332,7 +405,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
   button.onclick=()=>show();
   return {locate,tick(){if(panel.open&&draw)draw()},update(){
     const city=getWorld().city;button.hidden=!city;
-    const nextKey=JSON.stringify([city,getWorld().avatars,getWorld().vote?.balance]);
+    const nextKey=JSON.stringify([city,getWorld().town,getWorld().avatars,getWorld().vote?.balance]);
     if(!city){if(panel.open&&draw)panel.close();return}
     if(city)button.textContent='天空之城　'+city.season+'季 · '+city.islands.filter(b=>b.date).length+'/6';
     if(panel.open&&draw&&stateKey!==nextKey)show();
