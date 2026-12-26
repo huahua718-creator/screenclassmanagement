@@ -57,7 +57,7 @@ function cityArt(g,id,x,y,season='春',open=true){
   for(const j of [-1,1]){r(j*31,15,3,13,'#409683');r(j*30,16,3,7,'#94cd6e')}
   g.restore();
 }
-const citySites=[[214,103],[586,103],[701,216],[586,327],[214,327],[99,216]];
+const citySites=[[214,103],[586,103],[701,216],[571,337],[229,337],[99,216]];
 const cityHub=[400,221];
 const citySheet=typeof Image==='undefined'?null:new Image();
 const citySchool=typeof Image==='undefined'?null:new Image();
@@ -102,16 +102,23 @@ function cityLandscape(world){
   bg.addColorStop(0,({春:'#2599ee',夏:'#117fe3',秋:'#b275b7',冬:'#226cce'})[season]);
   bg.addColorStop(.6,'#71d5ff');bg.addColorStop(1,'#cdefff');
   g.fillStyle=bg;g.fillRect(0,0,800,420);
-  // Layer drifting banks of pixel-edged cumulus around the central school.
-  for(let i=0;i<94;i++){
-    const x=i*153%944-64,y=i*71%456;
-    for(let h=0;h<3;h++){
-      g.fillStyle=['#5394dd66','#c0e6ffcc','#ffffffec'][h];
-      for(let j=-28;j<29;j++){
-        const height=Math.round((1-Math.abs(j)/29)*(12+8*Math.cos(i+j*.32)+4*Math.sin(j*.61)));
-        g.fillRect(x+2*j,y-height-h*4,2,Math.max(1,height+3));
+  // Soft stepped cloud banks with a clear patch of sky behind the school.
+  for(let i=0;i<40;i++){
+    const x=(i*293)%950-86,y=(i*97)%453;
+    const scale=.45+(i*17%13)/14;
+    g.save();g.translate(x,y);g.scale(scale,scale);
+    for(let j=0;j<7;j++){
+      const radius=11+(i*23+j*7)%17;
+      const cy=4*Math.sin(i+j*2)-radius*.72;
+      for(let h=0;h<3;h++){
+        g.fillStyle=['#9dcfff','#d9f1ff','#ffffff'][h];
+        for(let k=-radius;k<=radius;k+=2){
+          const height=Math.round(Math.sqrt(radius*radius-k*k)*.52);
+          g.fillRect(j*19+k,cy-height+8-h*4,2,2*height+2);
+        }
       }
     }
+    g.restore();
   }
   for(let i=0;i<18;i++){
     const x=i*179%800,y=i*59%420;g.fillStyle='#457cb7';g.fillRect(x,y,16,3);
@@ -129,13 +136,13 @@ function cityLandscape(world){
     const [x,y]=citySites[i];
     g.save();if(!b.date)g.filter='saturate(0.25) brightness(0.8)';
     if(citySheet.complete&&citySheet.naturalWidth){
-      g.drawImage(citySheet,i%3*512,Math.floor(i/3)*512,512,512,x-86,y-101,172,160);
+      g.drawImage(citySheet,i%3*512,Math.floor(i/3)*512,512,512,x-86,y-(i===3||i===4?92:101),172,(i===3||i===4?146:160));
     }else cityArt(g,b.id,x,y,season,!!b.date);
     g.restore();
   });
   islands.forEach((b,i)=>{
     const [x,y]=citySites[i],d=Math.hypot(x-400,y-221);
-    const start=i===2||i===5 ? .34:.23,end=i===2||i===5 ? .78:.75;
+    const start=i===2||i===5 ? .34:.23,end=i===2||i===5 ? .8:i<2 ? .89:.78;
     function at(k,dy=0){return [Math.round(400+(x-400)*k),Math.round(221+(y-221)*k+10*Math.sin(k*Math.PI))+dy]}
     const path=(dy,width,color)=>{
       g.strokeStyle=color;g.lineWidth=width;g.beginPath();
@@ -190,7 +197,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       city.islands.forEach((b,i)=>{
         const [x,y]=citySites[i];
         const label=action(field,b.name+(b.date?' ›':b.disabled?' · 停用':' · '+b.cost),()=>show(0,i),'city-pin'+(b.date?' live':'')+(i===selected?' picked':''));
-        label.style.left=x/8+'%';label.style.top=(y+37)/4.2+'%';
+        label.style.left=(x+(i===0?-28:i===1?28:0))/8+'%';label.style.top=(y+37)/4.2+'%';
       });
       const item=city.islands[selected];
       const summary=make(footer,'span',city.season+'季　'+open.length+' / 6 座橋通車　·　可用 '+(w.vote?.balance??w.points)+' 點');
