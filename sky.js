@@ -24,12 +24,14 @@ function skyPlaces(count,built=[]){
   pair('talk',729,485);
   pair('read',garden?301:152,garden?703:662,84);
   pair('talk',729,808,90);
+  places.slice(-2).forEach(p=>p.gardenSeat=true);
   pair('talk',1113,706);
   put('walk',938,507,1,30);
   put('walk',library?1121:1162,589,-1,library?19:50);
   put('walk',978,778,1,8);
   put('walk',571,635,-1,20);
   put('walk',945,650,1,31);
+  places.at(-1).gardenWalk=true;
   put('walk',garden?356:339,garden?582:612,1,garden?12:29);
   put('walk',1054,693,1,7);
   put('walk',849,598,-1,18);
@@ -115,7 +117,10 @@ function skyAssign(world,offset){
     return {look:world.avatars[j],pref:world.preferences?.[j],index:j};
   });
   if(world.town?.levels?.[3]?.visible&&world.town.levels[3].tier){
-    for(const p of places)if(p.y===808||p.y===811){p.bench=true;p.y=823}
+    for(const p of places)if(p.gardenSeat){p.bench=true;p.y=823}
+  }
+  if(world.town?.levels?.[4]?.visible&&world.town.levels[4].tier){
+    for(const p of places)if(p.gardenWalk)p.petWalk=true;
   }
   const queues=[[],[],[]];
   const priority={運動:'ball',閱讀:'read',悠閒:'walk',社交:'talk',探索:'walk'};
@@ -157,7 +162,9 @@ function skyTrip(p,t,n){
   if(!p.visit)return sit();
   const {id,chair,group,groups}=p.visit;
   const period=32*groups;
-  const u=(t+13+id*3-chair*1.4-group*32+period)%period;
+  // Leave the first visit slot vacant so garden activities span a full trip.
+  const cycle=p.bench||p.petWalk?period*2:period;
+  const u=(t+13+id*3-chair*1.4-group*32+period+cycle)%cycle;
   if(u>=28)return sit();
   const [dx,dy]=skyPlots[id];
   const phase=u<6?'enter':u<22?'inside':'exit';
@@ -939,7 +946,7 @@ function createSkyCampus(){
       }
     }
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
-    const key=JSON.stringify([civicActive(world,3),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
+    const key=JSON.stringify([civicActive(world,3),civicActive(world,4),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
     if(key!==shown){
       const n=world.avatars.length,offset=Number(oldSlot.split('-').at(-1))||0;
       actors=skyAssign(world,Math.floor(offset/10));
