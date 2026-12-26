@@ -39,6 +39,7 @@
 .civic-form small,.civic-item small{display:block;color:#43617b;margin:10px 0}
 .civic-item input,.civic-item button{margin:6px}
 .civic-item h3,.civic-item p{margin:10px 0}
-.civic-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
-.civic-gallery canvas{max-height:17vh}
-@media(max-width:620px){.civic-gallery{grid-template-columns:1fr 1fr}}
+.city-cards.civic-gallery{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px}
+.city-cards.civic-gallery>div{padding:10px;min-width:0}
+.city-cards.civic-gallery canvas{height:clamp(70px,14vh,190px);margin-bottom:4px}
+@media(max-width:620px){.city-cards.civic-gallery{grid-template-columns:1fr 1fr}}
