@@ -57,38 +57,106 @@ function cityArt(g,id,x,y,season='春',open=true){
   for(const j of [-1,1]){r(j*31,15,3,13,'#409683');r(j*30,16,3,7,'#94cd6e')}
   g.restore();
 }
-const citySites=[[95,98],[320,64],[545,98],[545,232],[320,268],[95,232]];
+const citySites=[[214,103],[586,103],[701,216],[586,327],[214,327],[99,216]];
+const cityHub=[400,221];
+const citySheet=typeof Image==='undefined'?null:new Image();
+const citySchool=typeof Image==='undefined'?null:new Image();
+if(citySheet){citySheet.src='archipelago.png';citySchool.src='sky-campus.png'}
+
+// One lap includes every open island. Stagger arrivals evenly across the
+// roster; the same position determines both the map and the stage guest list.
+function cityTraffic(world,t){
+  const open=world.city.islands.filter(b=>b.date).map(b=>b.id-3);
+  const n=world.avatars.length,m=open.length;
+  const leg=Math.max(30,n*4/m);
+  const dwell=Math.min(leg-12,3.85*leg*m/n);
+  const travel=6,wait=leg-dwell-2*travel;
+  return world.avatars.map((look,index)=>{
+    const home=[400+((index%10)-4.5)*14,218+(Math.floor(index/10)%3)*9];
+    if(!m)return {look,index,x:home[0],y:home[1],phase:'school',id:-1};
+    const offset=t+leg*(index+.43)*m/n;
+    const turn=Math.floor(offset/leg),id=open[turn%m],u=offset%leg;
+    const [x,y]=citySites[id];
+    const chair=(index+Math.floor(turn/m)*n)%4;
+    const dx=(chair-1.5)*(id===4?14:20)-(id===4?15:0);
+    let phase,k,fade=1;
+    if(u<travel){phase='out';k=u/travel}
+    else if(u<travel+dwell){
+      phase='visit';k=1;fade=Math.min(1,(u-travel)/.65,(travel+dwell-u)/.65);
+    }else if(u<leg-wait){phase='back';k=(leg-wait-u)/travel}
+    else{phase='school';k=0}
+    const gate=Math.min(1,k*5),arrival=Math.max(0,1-(1-k)*6);
+    const side=x<400?-1:1;
+    const ax=home[0]+(400-home[0])*gate,ay=home[1]+(221-home[1])*gate;
+    return {look,index,id,phase,chair,fade,
+      x:ax+(x-ax)*k+arrival*(dx+Math.sin(t*1.3+index)*3),
+      y:ay+(y-ay)*k+Math.sin(k*Math.PI)*(10+(phase==='back'?4:-4))+arrival*(chair%2)*4,
+      face:phase==='visit'?(chair%2?-1:1):side*(phase==='back'?-1:1)};
+  });
+}
 function cityLandscape(world){
-  const c=document.createElement('canvas');c.width=640;c.height=330;
+  const c=document.createElement('canvas');c.width=1600;c.height=840;
   const g=c.getContext('2d'),{season,islands}=world.city;
-  const bg=g.createLinearGradient(0,0,0,330);
-  bg.addColorStop(0,({春:'#519ee0',夏:'#287ed4',秋:'#c3768b',冬:'#435ba0'})[season]);bg.addColorStop(1,'#bceeff');
-  g.fillStyle=bg;g.fillRect(0,0,640,330);
-  for(let j=0;j<75;j++){
-    const x=j*157%743-60,y=j*61%337;
-    g.fillStyle=j%3?'#ffffff50':'#e9ffff94';
-    g.fillRect(x,y,72,6);g.fillRect(x+12,y-5,44,5);g.fillRect(x+21,y-11,21,6);
+  g.scale(2,2);
+  const bg=g.createLinearGradient(0,0,0,420);
+  bg.addColorStop(0,({春:'#2599ee',夏:'#117fe3',秋:'#b275b7',冬:'#226cce'})[season]);
+  bg.addColorStop(.6,'#71d5ff');bg.addColorStop(1,'#cdefff');
+  g.fillStyle=bg;g.fillRect(0,0,800,420);
+  // Layer drifting banks of pixel-edged cumulus around the central school.
+  for(let i=0;i<94;i++){
+    const x=i*153%944-64,y=i*71%456;
+    for(let h=0;h<3;h++){
+      g.fillStyle=['#5394dd66','#c0e6ffcc','#ffffffec'][h];
+      for(let j=-28;j<29;j++){
+        const height=Math.round((1-Math.abs(j)/29)*(12+8*Math.cos(i+j*.32)+4*Math.sin(j*.61)));
+        g.fillRect(x+2*j,y-height-h*4,2,Math.max(1,height+3));
+      }
+    }
   }
+  for(let i=0;i<18;i++){
+    const x=i*179%800,y=i*59%420;g.fillStyle='#457cb7';g.fillRect(x,y,16,3);
+    for(let j=0;j<6;j++)g.fillRect(x+j,y+3+j,15-2*j,2);
+    g.fillStyle='#8ae070';g.fillRect(x,y-1,16,3);
+  }
+  if(citySchool.complete&&citySchool.naturalWidth){
+    g.save();g.translate(400,221);g.scale(.158,.158);
+    g.translate(-768,-650);g.beginPath();
+    const outline=[[8,659],[5,561],[47,473],[14,354],[117,266],[175,189],[353,196],[485,109],[691,81],[720,56],[897,70],[925,132],[1115,156],[1206,258],[1210,367],[1301,373],[1301,311],[1384,307],[1382,400],[1515,478],[1520,658],[1400,807],[1250,978],[760,1045],[225,929]];
+    for(const [x,y] of outline)g.lineTo(x,y);g.closePath();g.clip();
+    g.drawImage(citySchool,0,0);g.restore();
+  }else cityArt(g,0,400,221,season);
   islands.forEach((b,i)=>{
     const [x,y]=citySites[i];
-    for(let j=1;j<62;j++){
-      const k=j/62,px=Math.round(320+(x-320)*k),py=Math.round(170+(y-170)*k+Math.sin(k*Math.PI)*10);
-      if(!b.date){
-        if(j%4===0){g.fillStyle='#edfaff';g.fillRect(px,py,3,3)}
-        continue;
-      }
-      const w=x===320?14:5,h=x===320?3:9;
-      g.fillStyle='#523856';g.fillRect(px-w/2,py,w,h+3);
-      g.fillStyle=j%2?'#ffc37c':'#eb9963';g.fillRect(px-w/2,py,w,h);
-      if(j%5===0){g.fillStyle='#613f55';g.fillRect(px-w/2,py-5,2,6);g.fillStyle='#ffef8d';g.fillRect(px-w/2,py-6,3,2)}
-    }
+    g.save();if(!b.date)g.filter='saturate(0.25) brightness(0.8)';
+    if(citySheet.complete&&citySheet.naturalWidth){
+      g.drawImage(citySheet,i%3*512,Math.floor(i/3)*512,512,512,x-86,y-101,172,160);
+    }else cityArt(g,b.id,x,y,season,!!b.date);
+    g.restore();
   });
-  islands.forEach((b,i)=>cityArt(g,b.id,...citySites[i],season,!!b.date));
-  cityArt(g,0,320,170,season);
+  islands.forEach((b,i)=>{
+    const [x,y]=citySites[i],d=Math.hypot(x-400,y-221);
+    const start=i===2||i===5 ? .34:.23,end=i===2||i===5 ? .78:.75;
+    function at(k,dy=0){return [Math.round(400+(x-400)*k),Math.round(221+(y-221)*k+10*Math.sin(k*Math.PI))+dy]}
+    const path=(dy,width,color)=>{
+      g.strokeStyle=color;g.lineWidth=width;g.beginPath();
+      for(let j=0;j<=40;j++)g.lineTo(...at(start+(end-start)*j/40,dy));g.stroke();
+    };
+    if(!b.date){g.setLineDash([3,5]);path(0,2,'#ffffff');g.setLineDash([]);return}
+    path(3,16,'#253452');path(2,14,'#83494a');path(0,12,'#ffc36a');
+    for(let j=0;j<=Math.floor(d*(end-start)/4);j++){
+      const k=start+j*4/d,[a,z]=at(k);
+      g.fillStyle='#b56c3b';g.fillRect(a,z-5,1,11);
+      if(j%5===0)for(const sign of [-1,1]){
+        g.fillStyle='#39315c';g.fillRect(a-1,z+sign*6-8,3,10);
+        g.fillStyle='#ffed89';g.fillRect(a-1,z+sign*6-8,2,3);
+      }
+    }
+    path(-11,1,'#534064');path(4,1,'#734041');
+  });
   return c;
 }
 function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
-  let draw=null;
+  let draw=null,stateKey;
   const button=document.createElement('button');
   button.id='skyCity';button.hidden=true;document.getElementById('skyScene').append(button);
   const make=(p,tag,title='',cls='')=>{
@@ -112,12 +180,17 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     const vote=()=>{panel.close();document.getElementById('skyBuild').click()};
     if(tab===0){
       const field=make(page,'div','','city-field'),canvas=make(field,'canvas');
-      canvas.width=640;canvas.height=330;
-      const g=canvas.getContext('2d'),base=cityLandscape(w);
+      canvas.width=1600;canvas.height=840;
+      const g=canvas.getContext('2d',{alpha:false});
+      let base=cityLandscape(w);
+      if(!citySheet.naturalWidth||!citySchool.naturalWidth)Promise.all([citySheet.decode(),citySchool.decode()]).then(()=>{
+        if(canvas.isConnected){base=cityLandscape(w);draw?.()}
+      }).catch(()=>{});
+      g.scale(2,2);
       city.islands.forEach((b,i)=>{
         const [x,y]=citySites[i];
         const label=action(field,b.name+(b.date?' ›':b.disabled?' · 停用':' · '+b.cost),()=>show(0,i),'city-pin'+(b.date?' live':'')+(i===selected?' picked':''));
-        label.style.left=x/6.4+'%';label.style.top=(y+31)/3.3+'%';
+        label.style.left=x/8+'%';label.style.top=(y+37)/4.2+'%';
       });
       const item=city.islands[selected];
       const summary=make(footer,'span',city.season+'季　'+open.length+' / 6 座橋通車　·　可用 '+(w.vote?.balance??w.points)+' 點');
@@ -126,18 +199,16 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       if(item?.date)action(footer,'前往島嶼',()=>visit(item,selected));
       action(footer,'建設投票',vote);
       draw=()=>{
-        const t=getTime();g.drawImage(base,0,0);
-        for(const [i,b] of open.entries()){
-          const [x,y]=citySites[b.id-3];
-          for(let j=0;j<Math.min(3,w.avatars.length-i*3);j++){
-            const u=(t/9+j*.73+i*.37)%2,k=u<1?u:2-u;
-            avatar(g,w.avatars[i*3+j],320+(x-320)*k,174+(y-170)*k+Math.sin(k*Math.PI)*10,.68,(u<1?1:-1)*(x<320?-1:1),
-              {kind:'walk',step:Math.round(Math.sin(t*12)*3),beat:0});
-          }
+        const t=getTime();g.drawImage(base,0,0,800,420);
+        for(const a of cityTraffic(w,t).sort((a,b)=>a.y-b.y)){
+          const walking=['out','back'].includes(a.phase);
+          g.fillStyle='#0b254066';g.fillRect(a.x-5,a.y-1,10,2);
+          avatar(g,a.look,a.x,a.y,walking ? .68:.81,a.face||1,
+            {kind:walking?'walk':a.id===0?'read':'talk',step:walking?Math.round(Math.sin(t*13+a.index)*3):0,beat:Math.floor(t*2+a.index)%4});
         }
         for(let i=0;i<38;i++){
           g.fillStyle=city.season==='秋'?'#ffb349':city.season==='春'?'#ffb7d6':'#ffffffbd';
-          g.fillRect((i*89+t*7)%640,(i*43+t*10)%330,2,2);
+          g.fillRect((i*89+t*7)%800,(i*43+t*10)%420,2,2);
         }
       };
       draw();
@@ -173,9 +244,11 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     function visit(item,id){
       page.replaceChildren();footer.replaceChildren();
       const c=make(page,'canvas','','city-visit');c.width=400;c.height=188;
-      make(footer,'span',item.name+'　·　'+activities[id]+'　｜　'+item.date+' 通橋');
+      const info=make(footer,'span'),label=item.name+' · '+activities[id];
+      let lastCount=-1;
+      const update=n=>{if(lastCount!==n){info.textContent=label+'　｜　'+(n?n+' 人活動中':'等待同學過橋');lastCount=n}};
       action(footer,'返回群島',()=>show(0,id));
-      draw=islandStage(c,id,w,avatar,getTime);draw();
+      draw=islandStage(c,id,w,avatar,getTime,update);draw();
     }
   }
   function poster(w){
@@ -193,14 +266,17 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
   button.onclick=()=>show();
   return {tick(){if(panel.open&&draw)draw()},update(){
     const city=getWorld().city;button.hidden=!city;
+    const nextKey=JSON.stringify([city,getWorld().avatars,getWorld().vote?.balance]);
+    if(!city){if(panel.open&&draw)panel.close();return}
     if(city)button.textContent='天空之城　'+city.season+'季 · '+city.islands.filter(b=>b.date).length+'/6';
-    if(panel.open&&draw)show();
+    if(panel.open&&draw&&stateKey!==nextKey)show();
+    stateKey=nextKey;
   }};
 }
 
 
 // Draw the scenery once per visit, then composite the actors and props.
-function islandStage(canvas,id,world,avatar,clock){
+function islandStage(canvas,id,world,avatar,clock,update=()=>{}){
   const background=document.createElement('canvas');
   canvas.width=background.width=480;canvas.height=background.height=232;
   let g=background.getContext('2d');
@@ -309,11 +385,23 @@ function islandStage(canvas,id,world,avatar,clock){
     box(145,42,190,42,'#36444a');g.fillStyle=cream;g.font='bold 21px monospace';g.fillText('CLOUD CAFE',177,71);
     tree(14,155,48);tree(466,155,48);
   }
-  g=canvas.getContext('2d');g.imageSmoothingEnabled=false;
+  // Prepaint the telescope pivots and the full sweep of the barrels once.
+  let scopes;
+  if(id===3){
+    scopes=document.createElement('canvas');scopes.width=64*17;scopes.height=52;
+    g=scopes.getContext('2d');
+    for(let j=0;j<=16;j++){
+      g.save();g.translate(64*j+16,35);g.rotate(-.5+(j-8)*.0225);
+      box(-9,-6,42,12,'#7c85c2');r(-7,-4,35,4,'#fff');box(27,-9,8,18,aqua);g.restore();
+    }
+  }
+  g=canvas.getContext('2d',{alpha:false});g.imageSmoothingEnabled=false;
   const start=clock();
-  const looks=world.avatars.slice(0,4).map((_,i)=>world.avatars[(4*id+i)%world.avatars.length]);
+  const fixed=world.avatars.slice(0,4).map((look,chair)=>({look,chair,fade:1}));
   return ()=>{
-    const t=clock()-start;
+    const now=clock(),t=now-start;
+    const guests=world.city.islands?cityTraffic(world,now).filter(a=>a.id===id&&a.phase==='visit'):fixed;
+    update(guests.length);
     g.drawImage(background,0,0);
     const beat=Math.floor(t*3)%4;
     if(id===1)for(let i=0;i<5;i++){
@@ -325,12 +413,13 @@ function islandStage(canvas,id,world,avatar,clock){
       const x=t*105%640;line(x,8+x*.18,x+36,15+x*.18,'#9aadff');disk(x+36,15+x*.18,2,'#fff');
     }
     const u=t%8,players=[];
-    looks.forEach((look,i)=>{
+    guests.forEach(({look,chair:i,fade})=>{
+      g.globalAlpha=fade;
       const f=id===2?1:i%2?-1:1;
       const x=id===2?56+i*96+9*Math.sin(t*3+i):78+108*i;
       const y=(sea?163:178)+(id===1?Math.sin(t*6+i)*4:0)-(id===2&&i===3?Math.max(0,1-Math.abs(u-4)*3)*18:0);
       const wave=Math.sin(t*4+i);
-      players.push([x,y]);
+      players[i]=[x,y];
       r(x-21,y-2,42,5,'#38234866');
       avatar(g,look,x,y,2.35,f,{kind:id===2?'ball':'talk',step:Math.round(wave*2),blink:(t+i)%4<.14,beat:(beat+i)%4,shoot:id===2&&i===3&&Math.abs(u-4)<.4});
       const hand=(X,Y)=>{line(x+f*13,y-35,X,Y,ink,5);r(X-1,Y-1,7,6,'#ffcb96')};
@@ -352,8 +441,8 @@ function islandStage(canvas,id,world,avatar,clock){
         const a=x+f*22;
         for(let j of [-1,1])line(a,y-42,a+j*14,y,ink,3);
         hand(a,y-37);
-        g.save();g.translate(a,y-45);g.scale(f,1);g.rotate(-.5+wave*.18);
-        box(-9,-6,42,12,'#7c85c2');r(-7,-4,35,4,'#fff');box(27,-9,8,18,aqua);g.restore();
+        g.save();g.translate(a,y-45);g.scale(f,1);
+        g.drawImage(scopes,(8+Math.round(wave*8))*64,0,64,52,-16,-35,64,52);g.restore();
       }else if(sea){
         const k=(t*.23+i*.29)%1,lift=Math.max(0,1-Math.abs(k-.72)*6);
         const hx=x+f*15,px=hx+f*(28-10*lift),py=198-110*lift;
@@ -374,15 +463,20 @@ function islandStage(canvas,id,world,avatar,clock){
         }
       }
     });
+    g.globalAlpha=1;
     if(id===2&&players.length){
       const path=[0,1,2,3,3,-1,2,1,0],s=Math.floor(u),k=u-s;
-      const pos=j=>j===-1?[400,82]:[players[j%players.length][0]+15,players[j%players.length][1]-(j===3&&u>=3?59:34)];
+      const pos=j=>{
+        if(j===-1)return [400,82];
+        const [x,y]=players[j]||players.find(Boolean);
+        return [x+15,y-(j===3&&u>=3?59:34)];
+      };
       const [a,b]=pos(path[s]),[c,d]=pos(path[s+1]);
       const x=a+(c-a)*k,y=b+(d-b)*k+(s===3?0:-4*k*(1-k)*(s===4?54:s===5?-65:26));
       disk(x,y,10,ink);disk(x,y,8,'#ff812f');line(x-7,y,x+7,y,wood);line(x,y-7,x,y+7,wood);
       if(s===5&&k<.32)r(394,106,16,3,cream);
     }
-    if(id===0||id===5)for(const x of [132,348]){
+    if(guests.length&&(id===0||id===5))for(const x of [132,348]){
       if(id===5){box(x-38,163,76,12,'#c57645');box(x-5,179,10,25,wood)}
       const k=(1+Math.sin(t*2+x))/2,px=x-26+52*k;
       box(px-11,158,22,5,cream);r(px-8,153,16,5,pink);disk(px,152,3,'#af2c3c');

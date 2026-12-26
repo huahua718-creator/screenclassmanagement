@@ -98,3 +98,8 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 .city-event{grid-template-columns:1fr .6fr 2fr 1fr}
 .city-event:nth-child(odd),.city-line:nth-child(odd){background:#f6fbff}
 @media(max-width:760px){#skyHome #skyScene #skyCity{left:2%;top:22%;bottom:auto;font-size:13px}.city-line,.city-event{grid-template-columns:1fr 1fr}#skyDialog .city-pin{padding:.25em;font-size:10px}}
+.city-field canvas,.city-page canvas.city-visit{contain:paint;aspect-ratio:40/21;transform:translateZ(0)}
+.city-page canvas.city-visit{aspect-ratio:60/29}
+.city-field canvas{image-rendering:auto}
+#skyDialog:has(.city-field),#skyDialog:has(.city-visit){width:min(95vw,140vh,2350px)}
+#skyDialog .city-pin{font-size:clamp(12px,min(1.06vw,1.95vh),32px)}

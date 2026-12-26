@@ -187,3 +187,25 @@ test('six island stages render animated visitors across a full play cycle',()=>{
  }
  assert.equal(calls,6*36*4);
 });
+test('V3.8.2 bridge itineraries are continuous, shared and capacity limited',()=>{
+ const g=vm.createContext({});
+ vm.runInContext(readFileSync(new URL('../city.js',import.meta.url),'utf8'),g);
+ for(const count of [6,2,0]){
+   const w={avatars:Array.from({length:30},(_,i)=>[i]),city:{islands:Array.from({length:6},(_,i)=>({id:i+3,date:i<count?'built':''}))}};
+   const seen=new Set();let last;
+   for(let t=0;t<190;t+=.25){
+     const cast=g.cityTraffic(w,t),chairs=new Set();
+     assert.equal(cast.length,30);
+     for(const a of cast){
+       assert.equal(a.look[0],a.index);assert.ok(a.id<count);
+       if(last)assert.ok(Math.hypot(a.x-last[a.index].x,a.y-last[a.index].y)<38);
+       if(a.phase==='visit'){
+         assert.ok(!chairs.has(a.id+':'+a.chair));chairs.add(a.id+':'+a.chair);
+         seen.add(a.index+':'+a.id);
+       }
+     }
+     last=cast;
+   }
+   assert.equal(seen.size,count*30);
+ }
+});
