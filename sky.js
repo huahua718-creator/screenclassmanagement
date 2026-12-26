@@ -793,7 +793,7 @@ function createSkyCampus(){
         ctx.restore();
       }
       avatar(ctx,look,x,y,size*2,face,a);
-      if(climate.weather==='雨天'&&!a.phase&&kind!=='ball'&&!a.bench)umbrella(x,y-size*12,a.index);
+      if(climate.weather==='雨天'&&!a.phase&&kind!=='ball'&&!a.bench)umbrella(x,y+94-size*58,a.index);
       if(climate.weather==='雪天'&&!a.phase){ctx.fillStyle=a.index%2?'#cf4255':'#087976';ctx.fillRect(x-size*10,y-size*35,size*20,7);ctx.fillRect(x+size*5,y-size*35,7,22)}
       if((kind==='talk'||kind==='sit')&&a.beat===0&&face===1){
         ctx.save();ctx.translate(Math.round(x),Math.round(y-size*65));ctx.scale(2,2);

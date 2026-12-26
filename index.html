@@ -3313,7 +3313,7 @@ function initPlanner() {
   schedule.hidden=duty.hidden=false;
   el('mainScreen').classList.add('planner-on');
   sync();
-  setInterval(()=>{if(!document.hidden&&!panel.open&&!el('workAuth').open&&el('mainScreen').classList.contains('home')) sync();},300000);
+  setInterval(()=>{if(!document.hidden&&!panel.open&&!el('workAuth').open&&!document.querySelector('.campus-desk[open]')&&el('mainScreen').classList.contains('home')) sync();},300000);
 }
 
 function initClassHome() {

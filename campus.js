@@ -328,7 +328,15 @@ function campusDesk(student=false,initial=''){
         if(!r?.success)throw Error(r?.error||'未能完成');
         if(!box.open)return;
       }
-      const result=await callGAS('campusDesk',{...auth,day,...(op==='routine'?{}:{op,...extra})});
+      const request=()=>callGAS('campusDesk',{...auth,day,...(op==='routine'?{}:{op,...extra})});
+      let result;
+      try{result=await request()}catch(e){result={success:false,error:e.message}}
+      if(op==='read'&&!result?.success&&/鎖定逾時|lock timeout|timed out waiting for lock/i.test(result?.error)){
+        status.textContent='班務同步中，稍後自動重試一次…';
+        await new Promise(resolve=>setTimeout(resolve,1800));
+        if(!box.open)return;
+        result=await request();
+      }
       if(!box.open)return;
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
       if(op!=='read')dirty=true;
