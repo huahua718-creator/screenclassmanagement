@@ -209,7 +209,8 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     g.save();
     g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();g.ellipse(x,y,15,6,0,0,Math.PI*2);g.stroke();
     g.strokeStyle='#ff9f00';g.lineWidth=2;g.stroke();
-    const peer=cast.filter(p=>p.index!==a.index).sort((p,q)=>Math.hypot(p.x-x,p.y-y)-Math.hypot(q.x-x,q.y-y))[0];
+    if(locator.peer===undefined)locator.peer=cast.filter(p=>p.index!==a.index).sort((p,q)=>Math.hypot(p.x-x,p.y-y)-Math.hypot(q.x-x,q.y-y))[0]?.index;
+    const peer=cast.find(p=>p.index===locator.peer);
     const bx=x>400?x-155:x+24,by=Math.min(305,Math.max(10,y-85));
     g.fillStyle='#10284cf5';g.fillRect(bx,by,130,98);
     g.fillStyle='#ffd66d';g.fillRect(bx,by,130,3);
@@ -223,6 +224,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     if(pair)avatar(g,peer.look,bx+88,by+89,2,-1,pose);
     if(gesture==='擊掌'&&beat<2){g.fillStyle='#ffde62';g.fillText('✦',bx+65,by+34)}
     if(gesture==='合照'&&dt<.3){g.fillStyle='#ffffffaa';g.fillRect(bx,by,130,98)}
+    g.strokeStyle='#ffd551';g.lineWidth=1.5;g.beginPath();g.moveTo(bx+(bx<x?130:0),by+46);g.lineTo(x,y-36);g.stroke();
     g.fillStyle='#ffdb60';g.fillRect(x-3,y-39,6,6);g.fillRect(x-1,y-33,2,3);
     g.restore();
   }

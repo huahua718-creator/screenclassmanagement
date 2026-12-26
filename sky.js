@@ -189,7 +189,7 @@ function createSkyCampus(){
     const tile=document.createElement('canvas');tile.width=48;tile.height=68;
     const g=tile.getContext('2d');
     const [cut,hair,tone,coat,base,suit=0,mood=0,style=0,prop=0]=look;
-    const extra=suit===4?1:suit===5?3:base;
+    const extra=suit===4?1:suit===5?3:base===2&&(style||suit===8)?0:base;
     const palette=[null,['#3775b8','#17315a'],['#ff9b54','#af4754'],['#63bb88','#28655c'],['#86385b','#43294f'],['#544374','#241e38'],['#c32f46','#7d1737'],['#30b8ae','#156173'],['#447cdc','#203881']];
     const [dark,mid,light]=hairPal[hair],
       [skin,shade]=skinPal[tone],[cloth,fold]=palette[suit]||uniform[coat];
@@ -337,7 +337,7 @@ function createSkyCampus(){
     if(mood===2){r(25,23,4,3,ink);r(26,24,2,1,'#ff8380')}
     if(mood===3){r(29,18,5,4,skin);r(29,20,5,1,ink);r(25,23,5,1,ink);r(29,22,1,1,ink)}
     if(mood===4)for(const x of [18,30]){r(x,21,5,2,'#ff96a3');r(x+1,21,2,1,'#ffd4c1')}
-    if(style===1)for(const x of [10,31]){box(x,4,9,10,mid);r(x+2,4,5,3,light);r(x,12,8,2,'#ff709f')}
+    if(style===1)for(const x of [10,31]){box(x,5,9,8,mid);r(x+2,3,5,3,mid);r(x+1,6,7,5,mid);r(x+2,5,4,2,light);r(x,12,8,2,'#ff709f')}
     if(style===2)for(let j=0;j<5;j++){box(12+j*5,7+j%2*2,7,7,mid);r(14+j*5,8+j%2*2,3,2,light)}
     if(style===3){box(11,6,26,8,fold);r(14,4,20,4,cloth);r(11,10,26,3,cloth);box(21,1,7,5,'#fff8d1')}
     if(suit===6){r(12,13,24,3,'#f9f4e9');r(29,13,3,3,'#fa595e')}
