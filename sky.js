@@ -114,6 +114,9 @@ function skyAssign(world,offset){
     const j=(i+offset)%n;
     return {look:world.avatars[j],pref:world.preferences?.[j],index:j};
   });
+  if(world.town?.levels?.[3]?.visible&&world.town.levels[3].tier){
+    for(const p of places)if(p.y===808||p.y===811){p.bench=true;p.y=823}
+  }
   const queues=[[],[],[]];
   const priority={運動:'ball',閱讀:'read',悠閒:'walk',社交:'talk',探索:'walk'};
   const available=new Set(places);
@@ -147,11 +150,15 @@ function skyAssign(world,offset){
 function skyTrip(p,t,n){
   const pose=skyPose(p,t,n);
   const actor={...pose,index:p.index,look:p.look};
-  if(!p.visit)return actor;
+  const sit=()=>{
+    if(p.bench){actor.kind=Math.floor(t/6+p.index)%3===0?'read':'sit';actor.bench=true}
+    return actor;
+  };
+  if(!p.visit)return sit();
   const {id,chair,group,groups}=p.visit;
   const period=32*groups;
   const u=(t+13+id*3-chair*1.4-group*32+period)%period;
-  if(u>=28)return actor;
+  if(u>=28)return sit();
   const [dx,dy]=skyPlots[id];
   const phase=u<6?'enter':u<22?'inside':'exit';
   Object.assign(actor,{id,chair,phase,u});
@@ -193,9 +200,9 @@ function createSkyCampus(){
     const palette=[null,['#3775b8','#17315a'],['#ff9b54','#af4754'],['#63bb88','#28655c'],['#86385b','#43294f'],['#544374','#241e38'],['#c32f46','#7d1737'],['#30b8ae','#156173'],['#447cdc','#203881']];
     const [dark,mid,light]=hairPal[hair],
       [skin,shade]=skinPal[tone],[cloth,fold]=palette[suit]||uniform[coat];
-    const read=kind==='read',talk=kind==='talk',sport=kind==='ball',bag=!sport&&!read;
+    const read=kind==='read',seated=read||kind==='sit',talk=kind==='talk'||kind==='sit',sport=kind==='ball',bag=!sport&&!read;
     const skirt=(cut===1||cut===2)&&!sport;
-    const lift=read?6:sport?2:Math.abs(step)>2?-1:0;
+    const lift=seated?6:sport?2:Math.abs(step)>2?-1:0;
     const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
     function line(x,y,endX,endY,w,c){
       const n=Math.max(Math.abs(x-endX),Math.abs(y-endY),1);
@@ -212,8 +219,8 @@ function createSkyCampus(){
     }
     // Two articulated legs, knee bend, high socks and sneaker soles.
     for(const side of [-1,1]){
-      const hip=24+side*4,knee=hip+(read?7:side*(sport?4:1)+side*step),
-        foot=read?knee-1:hip+side*(sport?6:1)+side*step*2,
+      const hip=24+side*4,knee=hip+(seated?7:side*(sport?4:1)+side*step),
+        foot=seated?knee-1:hip+side*(sport?6:1)+side*step*2,
         heel=60-(side*step<0?Math.abs(step):0);
       const clothLeg=skirt||sport?skin:'#354572';
       line(hip,40+lift,knee,51,7,ink);line(knee,51,foot,heel,6,ink);
@@ -438,6 +445,10 @@ function createSkyCampus(){
       r(17,-48,5,8,ink);r(19,-47,2,6,'#7ff6ff');
     }
     g.restore();
+  }
+  const pet={x:1150,y:787,t:0,until:0};
+  function celebrate(title){
+    pet.until=animTime+10;pet.title=title;
   }
   let focus=null,cast=[],festival=null;
   const scene=el('skyScene'),panel=el('skyDialog');
@@ -675,7 +686,10 @@ function createSkyCampus(){
     ctx.clearRect(0,0,map.width,map.height);
     cast=actors.map(a=>skyTrip(a,animTime,actors.length));
     for(const b of world.buildings)if(b.date)exterior(b,cast.filter(a=>a.id===b.id));
-    civicScene(ctx,world,animTime);
+    civicScene(ctx,world,animTime,cast,pet);
+    if(animTime<pet.until&&civicActive(world,5))for(const a of cast){
+      if(!a.phase&&!a.bench&&a.kind!=='ball')a.gesture='歡呼';
+    }
     const project=skyProject(world);
     if(project&&project.id<3)construction(project);
     paintFocus();
@@ -691,7 +705,7 @@ function createSkyCampus(){
       ctx.globalAlpha=a.alpha??1;
       const {x,y,size,look,face,kind}=a;
       ctx.fillStyle='#34274a46';ctx.beginPath();ctx.ellipse(x+3,y,12*size,3*size,0,0,7);ctx.fill();
-      if(kind==='read'){
+      if(kind==='read'&&!a.bench){
         ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size,size);
         const plank=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
         for(const post of [-15,13])plank(post,-32,3,31,ink);
@@ -701,7 +715,7 @@ function createSkyCampus(){
         ctx.restore();
       }
       avatar(ctx,look,x,y,size*2,face,a);
-      if(kind==='talk'&&a.beat===0&&face===1){
+      if((kind==='talk'||kind==='sit')&&a.beat===0&&face===1){
         ctx.save();ctx.translate(Math.round(x),Math.round(y-size*65));ctx.scale(2,2);
         ctx.fillStyle=ink;ctx.fillRect(5,-13,23,12);ctx.fillRect(9,-2,4,4);
         ctx.fillStyle='#fffdf0';ctx.fillRect(6,-12,21,10);ctx.fillRect(10,-3,2,4);
@@ -776,6 +790,8 @@ function createSkyCampus(){
     d.showModal();
   }
   el('skyMore').onclick=()=>dialog('工具箱',[
+    ...(world?.town?.flag?[['班旗票選',()=>campusDesk(true,'班旗票選')]]:[]),
+    ...(civicActive(world,5)?[['重播流星慶典',()=>celebrate(world.city?.events.find(e=>e[3]==='任務')?.[1]||'全班一起加油')]]:[]),
     ...(world?.town?[['班級提案與投票',()=>campusDesk(true,'班級提案')]]:[]),
     ['倒數計時',openCountdownTool],['碼表',openStopwatchTool],['課堂抽籤',openLotteryTool],
     ['座位表',openSeating],['班級提醒',openReminders],['今日作息',click('livePeriod')],
@@ -914,8 +930,16 @@ function createSkyCampus(){
       world.life.slot=oldSlot;
       world.life.since=previousSlot===oldSlot&&previousSince?previousSince:Array(6).fill(animTime);
     }
+    if(civicActive(world,5)){
+      const awards=world.city?.events.filter(e=>e[3]==='任務'&&e[0]===state.today)||[];
+      const memo='sky-awards:'+localStorage.CLASS_CODE;
+      const signature=JSON.stringify(awards);
+      if(awards.length&&localStorage.getItem(memo)!==signature){
+        localStorage.setItem(memo,signature);celebrate(awards[0][1]);
+      }
+    }
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
-    const key=JSON.stringify([world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
+    const key=JSON.stringify([civicActive(world,3),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
     if(key!==shown){
       const n=world.avatars.length,offset=Number(oldSlot.split('-').at(-1))||0;
       actors=skyAssign(world,Math.floor(offset/10));

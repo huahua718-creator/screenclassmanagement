@@ -116,9 +116,23 @@ function cityTraffic(world,t){
   });
 }
 // A tier changes the accent palette, with the running total kept in the ledger.
-function civicArt(g,id,x,y,tier,t,scale=1){
+function flagInk(name){
+  return ({翡翠綠:'#078974',海洋藍:'#2162cc',莓果紅:'#cc3257',暮光紫:'#7045bf',暖橘:'#dc6417'})[name]||'#078974';
+}
+const crestPixels={
+  星芒:['0001000','0001000','0011100','1111111','0011100','0001000','0001000'],
+  月牙:['0011100','0110000','1100000','1100000','1110001','0111110','0011100'],
+  山峰:['0001000','0011100','0010110','0110110','1101011','1000001','1111111'],
+  愛心:['0110110','1111111','1111111','1111111','0111110','0011100','0001000'],
+  閃電:['0000111','0001110','0011100','0111110','0001100','0011000','0110000']
+};
+function crest(r,icon,x,y,size,color){
+  const pixels=crestPixels[icon]||crestPixels.星芒;
+  for(let i=0;i<7;i++)for(let j=0;j<7;j++)if(pixels[i][j]==='1')r(x+j*size,y+i*size,size,size,color);
+}
+function civicArt(g,id,x,y,tier,t,scale=1,flag){
   const ink='#17264a',gold='#ffd569',light='#fff7df';
-  const color=['#17988b','#e95576','#8064d4','#dd8125','#3984de'][(tier-1)%5];
+  const color=flag&&[1,2].includes(id)?flagInk(flag.color):['#17988b','#e95576','#8064d4','#dd8125','#3984de'][(tier-1)%5];
   g.save();g.translate(Math.round(x),Math.round(y));g.scale(scale,scale);
   function r(a,b,w,h,c){g.fillStyle=c;g.fillRect(Math.round(a),Math.round(b),w,h)}
   function box(a,b,w,h,c){r(a-1,b-1,w+2,h+2,ink);r(a,b,w,h,c)}
@@ -135,13 +149,18 @@ function civicArt(g,id,x,y,tier,t,scale=1){
       for(let k=-4;k<=4;k++)r(a-7+Math.abs(k)*2,b+k,Math.max(1,15-4*Math.abs(k)),1,(i+j)%2?color:light);
     }
   }else if(id===2){
-    box(-16,-39,3,40,gold);box(-21,-2,13,3,ink);
+    box(-16,-40,3,40,gold);box(-21,-2,13,3,ink);sparkle(-15,-40,gold);
     for(let j=0;j<32;j++){
       const h=-36+2*Math.sin(t*3+j*.24);
       r(j-13,h,1,21,ink);r(j-13,h+1,1,19,color);r(j-13,h+16,1,2,gold);
     }
-    sparkle(2,-27,light);
+    crest(r,flag?.icon,-5,-34,2,light);
+    for(let j=0;j<Math.min(5,tier);j++)r(-11+j*4,-17,2,2,gold);
   }else if(id===3){
+    for(const a of [-26,21]){
+      box(a,-10,6,10,'#ae6857');
+      for(let j=-1;j<7;j+=3){r(a+j,-15,3,6,'#328166');r(a+j,-16,3,3,j===2?gold:'#ff869a')}
+    }
     for(const a of [-17,14])box(a,-23,3,24,ink);
     for(let j=0;j<3;j++){box(-21,-25+j*7,42,5,color);r(-20,-25+j*7,40,1,light)}
     box(-24,-8,48,5,'#f8be64');
@@ -151,7 +170,9 @@ function civicArt(g,id,x,y,tier,t,scale=1){
     r(-10,-27,19,20,light);r(-18,-22,36,11,light);
     for(const a of [-8,6])box(a,-21,2,3,ink);
     r(-2,-16,5,2,ink);r(-14,-16,5,2,'#ff94ab');r(10,-16,5,2,'#ff94ab');box(-11,-7,23,4,color);
-    sparkle(16,-31,gold);
+    box(-9,-34,17,4,color);box(-5,-38,10,4,color);
+    r(-8,-35,16,1,gold);sparkle(16,-31,gold);
+    for(const side of [-1,1])box(side*19-2,-12+side*3*Math.sin(t*5),5,4,light);
   }else{
     for(let i=0;i<3;i++){
       for(let j=0;j<17;j++)r(-18+i*15-j,-30+i*9+j*.6,3,2,color);
@@ -160,13 +181,50 @@ function civicArt(g,id,x,y,tier,t,scale=1){
   }
   g.restore();
 }
-function civicScene(g,world,t){
-  for(const [i,b] of (world.town?.levels||[]).entries()){
-    if(!b.visible||!b.tier)continue;
-    const [x,y]=[[0,0],[680,854],[452,480],[956,833],[1188,818],[0,0]][i];
-    if(i===0)continue;
-    if(i===5)civicArt(g,i,1550-(t*143)%1700,54+(t*143)%1700*.12,b.tier,t,2);
-    else civicArt(g,i,x,y,b.tier,t,2.3);
+function civicActive(world,i){
+  const b=world.town?.levels[i];return !!(b?.visible&&b.tier);
+}
+function civicScene(g,world,t,cast,pet){
+  const flag=world.town?.flag;
+  if(civicActive(world,1)){
+    const tier=world.town.levels[1].tier,limit=Math.min(6,3+tier);
+    g.save();g.translate(563,807);g.transform(15,7,-15,7,0,0);
+    for(let i=-limit;i<=limit;i++)for(let j=-limit;j<=limit;j++){
+      const d=Math.max(Math.abs(i),Math.abs(j));
+      g.fillStyle=d===limit?(i+j)%2?'#ffca61':'#fff2c7':d===limit-1?'#17365a':flagInk(flag?.color);
+      g.fillRect(i-.48,j-.48,.96,.96);
+    }
+    g.restore();
+    crest((x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},flag?.icon,531,777,9,'#fff9df');
+  }
+  if(civicActive(world,2))civicArt(g,2,446,479,world.town.levels[2].tier,t,3.65,flag);
+  if(civicActive(world,3))civicArt(g,3,774,818,world.town.levels[3].tier,t,3.9);
+  if(civicActive(world,4)){
+    const near=cast.filter(a=>!a.phase&&a.kind==='walk'&&a.x>800&&a.x<1060&&a.y>570);
+    const friend=t%20<14&&(near.find(a=>a.index===pet.id)||near[0]);
+    pet.id=friend?.index;
+    const x=friend?friend.x+87:1150,y=friend?friend.y+36:787;
+    const dt=Math.max(0,Math.min(.1,t-pet.t));pet.t=t;
+    const k=Math.min(1,dt*175/Math.max(1,Math.hypot(x-pet.x,y-pet.y)));
+    pet.x+=(x-pet.x)*k;pet.y+=(y-pet.y)*k;
+    g.fillStyle='#18244d44';g.fillRect(pet.x-41,pet.y,82,8);
+    civicArt(g,4,pet.x,pet.y,world.town.levels[4].tier,t,2.75);
+    if(friend&&Math.hypot(x-pet.x,y-pet.y)<30){
+      friend.gesture='揮手';
+      crest((x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},'愛心',pet.x-77,pet.y-129+6*Math.sin(t*4),4,'#ff4779');
+    }
+  }
+  if(civicActive(world,5)){
+    const show=t<pet.until;
+    for(let i=0;i<(show?16:3);i++){
+      const u=(t*(show?325:152)+i*(show?379:123))%1860;
+      civicArt(g,5,1680-u,45+u*.13+(i%3)*47+(show?(i*137)%425:0),world.town.levels[5].tier,t,2.4);
+    }
+    if(show){
+      g.fillStyle='#152953ed';g.fillRect(495,105,546,69);
+      g.textAlign='center';g.font='bold 34px sans-serif';g.fillStyle='#ffdf79';
+      g.fillText('共同達標  ·  '+pet.title,768,151,510);g.textAlign='start';
+    }
   }
 }
 function cityLandscape(world){
@@ -327,9 +385,29 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       action(footer,'建設投票',vote);
       draw=()=>{
         const t=getTime();g.drawImage(base,0,0,800,420);
+        const lights=civicActive(w,0),hour=new Date().getHours(),night=hour>=18||hour<6;
+        if(lights&&night){
+          g.fillStyle='#10134e80';g.fillRect(0,0,800,420);
+          city.islands.forEach((b,i)=>{
+            if(!b.date)return;
+            const [x,y]=citySites[i],start=i===2||i===5 ? .34:.23,end=i===2||i===5 ? .8:i<2 ? .89:.78;
+            for(let j=0;j<=7;j++){
+              const k=start+(end-start)*j/7,a=400+(x-400)*k,z=210+(y-221)*k+10*Math.sin(k*Math.PI);
+              g.fillStyle='#ffbf424d';g.fillRect(a-6,z-6,12,12);
+              g.fillStyle='#fff191';g.fillRect(a-5,z-1,11,3);g.fillRect(a-1,z-5,3,11);
+              g.fillStyle='#fff';g.fillRect(a-1,z-1,3,3);
+            }
+          });
+        }
         const cast=cityTraffic(w,t).sort((a,b)=>a.y-b.y);
         for(const a of cast){
           const walking=['out','back'].includes(a.phase);
+          if(lights&&walking){
+            for(let j=0;j<4;j++){
+              const x=a.x-a.face*(5+j*4),y=a.y-3+Math.sin(t*7+j)*3;
+              g.fillStyle=j%2?'#ffec76':'#8efffc';g.fillRect(x-2,y,5,1);g.fillRect(x,y-2,1,5);
+            }
+          }
           g.fillStyle='#0b254066';g.fillRect(a.x-5,a.y-1,10,2);
           avatar(g,a.look,a.x,a.y,walking ? .68:.81,a.face||1,
             {kind:walking?'walk':a.id===0?'read':'talk',step:walking?Math.round(Math.sin(t*13+a.index)*3):0,beat:Math.floor(t*2+a.index)%4});
@@ -356,8 +434,8 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       const cards=make(page,'div','','city-cards civic-gallery');
       w.town.levels.forEach((b,i)=>{
         const card=make(cards,'div'),c=make(card,'canvas');c.width=240;c.height=132;
-        civicArt(c.getContext('2d'),i,120,112,b.tier||1,0,2.4);
-        make(card,'strong',b.name);
+        civicArt(c.getContext('2d'),i,120,112,b.tier||1,0,2.4,w.town.flag);
+        make(card,'strong',b.name+(i===2&&w.town.flag?' · '+w.town.flag.color+' '+w.town.flag.icon:''));
         make(card,'div',b.tier?'Lv.'+b.tier+(b.visible?' · 已展示':' · 已收藏'):'尚未建設');
       });
       make(footer,'span',w.town.complete?'全城滿級　·　每輪可再提升一級，外觀隨等級變化':'六島通橋且三棟建築滿級後開放');

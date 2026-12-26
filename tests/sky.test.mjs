@@ -274,3 +274,35 @@ test('V3.9 repeatable projects require max campus and retain prior levels and ch
    assert.equal(result.vote.balance,150-40*(i+1));assert.equal(town().levels[0].tier,i+1);
  }
 });
+
+const flagRow=()=>['第一屆','開放','','2','','','','','','',''];
+const voteFlag=(row,seat,color='海洋藍',icon='山峰')=>g.flagRound_([row],['01','02'],'2026-12-27 09:00',seat,{round:'第一屆',color,icon});
+test('flag votes require a current round and an authenticated unique seat, with no public early counts',()=>{
+ const r=flagRow();
+ for(const s of ['','03'])assert.throws(()=>voteFlag(r,s));
+ assert.throws(()=>voteFlag(r,'01','不存在'));
+ assert.throws(()=>voteFlag(r,'01','海洋藍','=1'));
+ const a=voteFlag(r,'01');assert.equal(a.view.counts,null);assert.equal(a.view.cast,1);
+ r.splice(4,7,...a.write);assert.throws(()=>voteFlag(r,'01'));
+ r[0]='第二屆';assert.throws(()=>voteFlag(r,'02'));
+ r[0]='第一屆';r[1]='暫停';assert.throws(()=>voteFlag(r,'02'));
+ r[1]='開放';r[2]='2026-12-27 09:00';assert.throws(()=>voteFlag(r,'02'));
+ assert.match(g.flagRound_([r],['01','02'],r[2]).view.status,/未達/);
+});
+test('flag winners are independent and frozen, ties retain the incumbent component',()=>{
+ const r=flagRow();r.splice(4,7,...voteFlag(r,'01').write);
+ const b=voteFlag(r,'02','莓果紅');
+ assert.equal(b.view.color,'翡翠綠');assert.equal(b.view.icon,'山峰');
+ assert.equal(b.view.counts[1][2],2);
+ r.splice(4,7,...b.write);assert.equal(g.flagRound_([r],[],'later').write,null);
+ const next=flagRow();next[0]='第二屆';
+ assert.equal(g.flagRound_([r,next],[],'later').view.icon,'山峰');
+ assert.throws(()=>g.flagRound_([r,r],[],'later'));
+});
+test('the public bench seats two students without duplicating avatars or changing hidden scenery',()=>{
+ const w={buildings:[],avatars:Array(30).fill([]),town:{levels:[{},{},{},{visible:true,tier:1}]}};
+ const places=g.skyAssign(w,0),pair=places.filter(a=>a.bench);
+ assert.equal(pair.length,2);assert.equal(new Set(places.map(a=>a.index)).size,30);
+ for(const p of pair)assert.ok([0,6,12].some(t=>g.skyTrip(p,t,30).kind==='read'));
+ w.town.levels[3].visible=false;assert.ok(!g.skyAssign(w,0).some(a=>a.bench));
+});

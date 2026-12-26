@@ -122,6 +122,41 @@ function campusDesk(student=false,initial=''){
     heading('近期補交');
     for(const [seat,title,d,end] of data.history.reverse())line(seat+' 號 · '+title+' · '+end+' 補交 · '+Math.max(0,(Date.parse(end)-Date.parse(d))/86400000)+' 天');
   }
+  function flagPoll(){
+    const f=data.flag,open=student&&!f.voted&&f.status==='開放';
+    const page=node('div','','civic-page'),hero=node('div','','civic-hero');
+    hero.append(node('strong',f.round+'　·　'+f.status),node('span',f.cast+' / '+f.total+' 人參與　最低 '+f.min+' 票'));
+    const grid=node('div','','flag-grid'),preview=node('div','','flag-preview'),controls=node('div','','flag-choices');
+    const canvas=node('canvas'),label=node('strong');
+    canvas.width=320;canvas.height=232;
+    preview.append(canvas,label,node('span','現任班旗　'+f.color+' · '+f.icon));
+    grid.append(preview,controls);page.append(hero,grid);body.append(page);
+    const design={color:f.color,icon:f.icon};
+    function paint(){
+      const g=canvas.getContext('2d');g.clearRect(0,0,320,232);
+      civicArt(g,2,140,213,1,.4,4.5,design);
+      label.textContent=design.color+' · '+design.icon;
+    }
+    paint();
+    [f.colors,f.icons].forEach((choices,i)=>{
+      const k=i?'icon':'color',row=node('div');
+      controls.append(node('strong',i?'02　班徽圖案':'01　代表色'),row);
+      choices.forEach((v,j)=>{
+        const b=button(v+(f.counts?' '+f.counts[i][j]+' 票':''),()=>{
+          design[k]=v;
+          for(const x of row.children)x.setAttribute('aria-pressed',String(x===b));
+          paint();
+        });
+        b.disabled=!open;b.setAttribute('aria-pressed',String(v===design[k]));
+        if(!i)b.style.setProperty('--swatch',flagInk(v));
+        row.append(b);
+      });
+    });
+    controls.append(node('span',(f.end?'截止 '+f.end+'　':'')+(f.counts?'兩項分別計票，平手沿用原設計。':f.voted?'已投票，開票後公布票數。':'每人一票，代表色和圖案分別計票。')));
+    if(open)controls.append(button('送出班旗選票',()=>{
+      if(confirm('確定投給「'+design.color+' · '+design.icon+'」？送出後無法更改。'))run('flagVote',{round:f.round,...design});
+    },'primary'));
+  }
   function council(){
     const c=data.council;
     const page=node('div','','civic-page');body.append(page);
@@ -219,6 +254,7 @@ function campusDesk(student=false,initial=''){
       if(!student)tabs.unshift(['工作中心',officerHome]);
       tabs.splice(1,0,['班級提案',council]);
     }
+    if(data.flag)tabs.splice(2,0,['班旗票選',flagPoll]);
     if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));

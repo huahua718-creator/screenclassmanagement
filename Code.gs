@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.26.2';
+const CLASS_RELEASE_ = '2026.12.27.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1844,6 +1844,8 @@ function campusTabs_(tab,ss){
     ['執行代號','','可結案的幹部代號，逗號分隔'],['提案類別','班級活動,共同獎勵,學習目標,校園設計,其他','逗號分隔']]);
   create('班級提案',['識別碼','提出時間','座號','類別','提案','說明','選項','狀態','截止時間','最低票數','已投座號','彙總票數','決議','審核者','處理說明','更新時間','執行者']);
   create('城市建設',['建設名稱（固定）','每次造價','開放／停用','展示／隱藏'],civicDefaults_());
+  create('班旗票選',['輪次（新輪另加一列）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低票數','已投座號','代表色票數','圖案票數','開票結果','代表色','圖案','開票時間'],
+    [['第一屆班旗','開放','','1','','','','','','','']]);
   create('校園生活',['座號','服裝','表情','髮飾造型','隨身物','目的地','下課時段']);
   create('休閒偏好',['座號','偏好（隨機／運動／閱讀／悠閒／社交／探索）']);
   create('校園角色',['座號','髮型','髮色','膚色','服裝','配件','更新時間']);
@@ -2258,6 +2260,52 @@ function councilDesk_(c,who,input,stamp){
   }
   return {...rules,items:councilView_(rows,who,rules),rights:who.rights||[],total:c.seats.length};
 }
+function flagRound_(rows,seats,now,seat='',vote=null){
+  const colors=['翡翠綠','海洋藍','莓果紅','暮光紫','暖橘'],icons=['星芒','月牙','山峰','愛心','閃電'];
+  const row=rows[rows.length-1]?.slice();
+  const [round,mode,end,min]=row||[];
+  const previous=rows.slice(0,-1).reverse().find(r=>r[10]&&colors.includes(r[8])&&icons.includes(r[9]));
+  const design=[previous?.[8]||colors[0],previous?.[9]||icons[0]];
+  if(!round||rows.slice(0,-1).some(r=>r[0]===round)||!['開放','暫停','開票'].includes(mode)||
+    !Number.isSafeInteger(+min)||+min<1||end&&(!/^\d{4}-\d\d-\d\d ([01]\d|2[0-3]):[0-5]\d$/.test(end)||
+    !Number.isFinite(Date.parse(end.replace(' ','T')+':00+08:00'))))throw Error('請檢查班旗票選 A 至 D 欄');
+  const used=new Set(row[4].split(',').filter(Boolean));
+  const counts=[5,6].map(i=>JSON.parse(row[i]||'[0,0,0,0,0]'));
+  if(counts.some(a=>!Array.isArray(a)||a.length!==5||a.some(n=>!Number.isSafeInteger(n)||n<0)||a.reduce((x,y)=>x+y,0)!==used.size))throw Error('請檢查班旗票數');
+  const due=mode==='開票'||!!end&&now>=end;
+  let write=false;
+  if(vote){
+    if(!seat||!seats.includes(seat)||used.has(seat)||vote.round!==round||row[10]||mode!=='開放'||due)throw Error('已投票或輪次已變更，請更新');
+    if(!colors.includes(vote.color)||!icons.includes(vote.icon))throw Error('請選擇代表色及圖案');
+    used.add(seat);row[4]=[...used].join(',');
+    counts[0][colors.indexOf(vote.color)]++;counts[1][icons.indexOf(vote.icon)]++;
+    row[5]=JSON.stringify(counts[0]);row[6]=JSON.stringify(counts[1]);write=true;
+  }
+  if(!row[10]&&(due||seats.length&&seats.every(s=>used.has(s)))){
+    const ties=[];
+    if(used.size>=+min)[colors,icons].forEach((choices,i)=>{
+      const a=counts[i],top=Math.max(...a);
+      if(a.indexOf(top)===a.lastIndexOf(top))design[i]=choices[a.indexOf(top)];
+      else ties.push(i?'圖案':'代表色');
+    });
+    row[7]=used.size<+min?'未達門檻，沿用原旗':ties.length?ties.join('、')+'平手，該項沿用':'已開票';
+    [row[8],row[9]]=design;row[10]=now;write=true;
+  }
+  const closed=!!row[10];
+  return {write:write?row.slice(4):null,view:{round,end,min:+min,colors,icons,cast:used.size,total:seats.length,
+    status:closed?row[7]:mode,counts:closed?counts:null,color:closed?row[8]:design[0],icon:closed?row[9]:design[1]},
+    voted:used.has(seat)};
+}
+function flagSync_(c,world,now,seat='',vote=null){
+  const sheet=c.ss.getSheetByName('班旗票選');
+  const rows=c.flagRows||(c.flagRows=classRows_(sheet,11));
+  const result=flagRound_(rows,c.seats,now,seat,vote);
+  if(result.write){
+    sheet.getRange(rows.length+1,5,1,7).setNumberFormat('@').setValues([result.write]);
+    rows[rows.length-1].splice(4,7,...result.write);
+  }
+  world.town.flag=result.view;
+}
 function skyBallot_(c,world,seat='',ballot=null){
   const sheet=c.ss.getSheetByName('建設票箱');
   const history=classRows_(sheet,12);
@@ -2280,6 +2328,9 @@ function skyBallot_(c,world,seat='',ballot=null){
   for(const b of world.buildings)if(b.fresh)buildings.getRange(b.index+2,3).setNumberFormat('@').setValue(b.date);
   const town=civicPlan_(civic,history,world,plans);
   world.town={complete:town.complete,levels:town.levels};
+  if(town.levels[2].tier){
+    try{flagSync_(c,world,now)}catch(e){world.town.flagError='請檢查班旗票選設定及票數'}
+  }
   c.cityHistory=history;
   world.vote=result.vote;
   c.voted=result.used;
@@ -2450,6 +2501,9 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   if(op==='read'||councilOp)out.council=councilDesk_(c,who,input,stamp);
   if(councilOp){
     // Council writes and reads share the existing planner lock.
+  }else if(op==='flagVote'){
+    if(!seat||!state.sky?.town?.flag)throw Error('請確認班旗已落成並使用學生帳號');
+    flagSync_(c,state.sky,stamp,seat,input);
   }else if(op==='outfit'||op==='travel'){
     skyLifeSave_(c,state.sky,seat,input);
   }else if(op==='vote'){
@@ -2520,6 +2574,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
     out.alerts=alerts.filter(r=>out.works.some(w=>w.title===r.title&&w.date===r.date)).map(r=>teacher?r:{...r,flag:false});
   }
   if(!out.council)out.council=councilDesk_(c,who,{op:'read'},stamp);
+  if(state.sky?.town?.flag)out.flag={...state.sky.town.flag,voted:!!seat&&c.flagRows[c.flagRows.length-1][4].split(',').includes(seat)};
   if(teacher){
     out.issues=classRows_(issues,7).filter(r=>r[4]==='待處理');
     out.candidates=c.candidates;out.week=week;out.weeks=campusRead_(ss,'班級週報',11).slice(-6);
