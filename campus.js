@@ -39,6 +39,14 @@ function campusDesk(student=false,initial=''){
       if(t.status==='待完成'){
         if(t.personal)controls.push(button('我完成了',()=>run('personal',{id:t.id})));
         else if(!student||!t.duty)controls.push(act('完成'));
+        if(t.duty&&data.service?.targets.length){
+          const target=node('select');target.ariaLabel='接手幹部';
+          data.service.targets.forEach(id=>target.add(new Option(id,id)));
+          controls.push(target,button('交接',()=>{
+            const note=prompt('交接給 '+target.value+'，請留下進度與下一步（60 字內）');
+            if(note?.trim())run('passTask',{item:t.id,target:target.value,note,workVersion:data.workVersion});
+          }));
+        }
       }else if(!student){
         if(t.status==='已完成'&&t.review!=='自主')controls.push(act('確認'));
         controls.push(act('重開'));
@@ -79,6 +87,13 @@ function campusDesk(student=false,initial=''){
     const open=data.tasks.filter(t=>t.status==='待完成');
     const flagged=new Set(data.alerts.filter(a=>a.flag).map(a=>a.seat));
     heading('今日摘要 · '+data.today);
+    if(data.service){
+      const urgent=data.service.list.filter(r=>!['完成','已交接'].includes(r.status)&&(r.overdue||r.owner==='教師'));
+      const count=data.council.items.filter(r=>r.status==='待審核').length;
+      line('需要介入　'+urgent.length+' 件求助 · '+count+' 件待審 · '+open.filter(t=>t.owner==='待指派'||t.owner==='教師').length+' 項待分派');
+      for(const r of urgent)line((r.overdue?'逾時 · ':'')+r.type+' · '+r.from+' · '+r.note,button('處理',()=>{active='自主求助';draw()}));
+      line('幹部完成 '+data.tasks.filter(t=>t.duty&&t.status!=='待完成').length+' 項　已解決求助 '+data.service.list.filter(r=>r.status==='完成').length+' 件（累計）');
+    }
     line('班務 '+(data.tasks.length-open.length)+' / '+data.tasks.length+'　午餐 '+data.lunch+' 人');
     line('關注 '+flagged.size+' 人　初點待確認 '+data.roll.filter(r=>r.pending).length+' 人　異常 '+data.issues.length+' 件');
     for(const w of data.works.filter(w=>w.date===data.today))line(w.title+'　'+w.done+' / '+w.total);
@@ -96,6 +111,39 @@ function campusDesk(student=false,initial=''){
     else line('目前沒有待確認的新作業。');
     heading('待處理回報');
     for(const [time,category,note,owner,,,id] of data.issues)line([time,category,note,owner].join(' · '),button('結案',()=>run('resolve',{id})));
+  }
+  function services(){
+    const s=data.service;
+    heading('自主求助與交接');
+    if(data.canReport){
+      line('危險或受傷請立即告知老師。一般求助會交給幹部，私人求助只交給教師。');
+      const kind=node('select'),note=node('input');
+      kind.ariaLabel='求助類別';note.placeholder='請簡述需要協助的事（60 字內）';note.maxLength=60;
+      for(const k of [...(student?['私人']:[]),'設備','掃具','作業','班務','互助'])kind.add(new Option(k==='私人'?'私人（僅教師）':k,k));
+      line('',kind,note,button('送出求助',()=>note.value.trim()&&run('ask',{category:kind.value,note:note.value}),'primary'));
+    }
+    for(const r of s.list){
+      const act=status=>button(status,()=>{
+        const note=prompt('請填寫處理進度或結果（提出者可見）');
+        if(note?.trim())run('handleHelp',{id:r.id,status,note,previous:r.status});
+      });
+      const options=r.can&&!['完成','已交接'].includes(r.status)?[...(r.status==='待處理'?[act('處理中')]:[]),act('完成'),...(!data.teacher?[act('請教師協助')]:[])]:[];
+      line([r.type,r.from,r.note,r.owner,r.status,r.overdue?'逾時':'',r.reply].filter(Boolean).join(' · '),...options);
+    }
+    if(!s.list.length)line('目前沒有求助或交接紀錄');
+  }
+  function challenge(){
+    const v=data.challenge,page=node('div','','civic-page'),hero=node('div','','civic-hero');
+    hero.append(node('strong','每週共同挑戰 · '+v.status),node('span',v.cast+' 人參與　最低 '+v.min+' 票'));
+    page.append(hero);body.append(page);
+    if(v.pick)line(v.pick[0]+'　'+v.value+' / '+v.pick[2]+'　'+(v.done?'已達標 · ':'目標 · ')+v.pick[3]);
+    else line(v.voted?'已投票，開票後公布結果':'每人一票，平手依老師設定順序決定。');
+    for(const [i,o] of v.options.entries()){
+      const action=student&&!v.voted&&v.status==='投票中'?[button('投給這項',()=>{
+        if(confirm('確定選擇「'+o[0]+'」？'))run('challengeVote',{version:v.version,choice:i});
+      })]:[];
+      line(o[0]+'　'+o[1]+' '+o[2]+' · '+o[3]+(v.counts?'　'+v.counts[i]+' 票':''),...action);
+    }
   }
   function report(){
     heading('回報班務問題');
@@ -234,6 +282,11 @@ function campusDesk(student=false,initial=''){
     const card=(title,hint,fn)=>{
       const b=button('',fn);b.append(node('strong',title),node('span',hint));grid.append(b);
     };
+    if(data.service){
+      if(data.teacher)card('教師摘要','優先查看需要協助的事項',go('摘要'));
+      if(data.service.acting.length)card('今日代理',data.service.acting.join('、'),go('任務'));
+      card('求助與交接',data.service.list.filter(r=>r.status!=='完成').length+' 件紀錄',go('自主求助'));
+    }
     card('今日工作',jobs.length+' 項待辦或待確認',go('任務'));
     card('議事廳',review.length+' 待審　'+execution.length+' 待執行',go('班級提案'));
     if(data.roll)card('出缺席','確認學生到班情形',go('點名'));
@@ -255,7 +308,9 @@ function campusDesk(student=false,initial=''){
       tabs.splice(1,0,['班級提案',council]);
     }
     if(data.flag)tabs.splice(2,0,['班旗票選',flagPoll]);
-    if(!tabs.some(t=>t[0]===active))active=tabs[0][0];
+    if(data.service)tabs.splice(1,0,['自主求助',services]);
+    if(data.challenge)tabs.splice(2,0,['每週挑戰',challenge]);
+    if(!tabs.some(t=>t[0]===active))active=data.teacher&&data.service?'摘要':tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
       if(label===active)show();
@@ -280,6 +335,7 @@ function campusDesk(student=false,initial=''){
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);
       status.textContent=data.role+'　'+(op==='read'?'已更新':'已同步至試算表');
+      if(op==='passTask')active='自主求助';
       draw();
     }catch(e){status.textContent=e.message;if(!data)auth={}}
     finally{busy=false;form.inert=nav.inert=body.inert=false}

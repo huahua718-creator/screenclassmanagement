@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.27.1';
+const CLASS_RELEASE_ = '2026.12.27.2';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1580,13 +1580,13 @@ function routineDay_(state,times,work) {
   const day=planDay_(state.today)+1;
   const assigned=state.days.find(d=>d.date===state.today)?.assigned||[];
   const out={slots:[],items:[],errors:[],off:day>5};
-  if(out.off) return out;
+  if(out.off&&!work.some(r=>String(r[2]||'').includes(String(day)))) return out;
   function each(rows,name,fn){
     rows.forEach((row,i)=>{
       const r=row.map(v=>String(v).trim());
       if(!r.some(Boolean)) return;
       const days=r[name==='作息時間'?4:2]||'12345';
-      if(!/^[1-5]+$/.test(days)||(days.includes(String(day))&&!fn(r)))
+      if(!(name==='作息時間'?/^[1-5]+$/:/^[1-7]+$/).test(days)||(days.includes(String(day))&&!fn(r)))
         out.errors.push(name+' 第 '+(i+2)+' 列格式或時間有誤');
     });
   }
@@ -1843,6 +1843,20 @@ function campusTabs_(tab,ss){
     ['審核代號','','幹部名冊 B 欄，逗號分隔，空白限教師'],
     ['執行代號','','可結案的幹部代號，逗號分隔'],['提案類別','班級活動,共同獎勵,學習目標,校園設計,其他','逗號分隔']]);
   create('班級提案',['識別碼','提出時間','座號','類別','提案','說明','選項','狀態','截止時間','最低票數','已投座號','彙總票數','決議','審核者','處理說明','更新時間','執行者']);
+  create('班務導航',['開始 HH:mm','情境','優先工作（班務／作業／求助／挑戰）','提示','開放／停用'],[
+    ['07:00','到校','作業','點名後確認作業與掃區','開放'],['08:00','上午','班務','看看還有什麼可以一起完成','開放'],
+    ['12:00','午餐','班務','午餐服務與餐後整理','開放'],['12:40','午休','班務','保持安靜','開放'],
+    ['13:30','下午','挑戰','一起推進本週目標','開放'],['15:30','打掃','班務','分區整理，互相確認','開放'],
+    ['16:10','放學','求助','檢查電源、門窗及明日提醒','開放']]);
+  create('自主班務設定',['項目','設定','說明'],[
+    ['校園天氣','自動','自動（模擬）／晴天／陰天／雨天／雪天／關閉'],['校園時光','自動','自動／清晨／上午／中午／下午／傍晚／夜晚／關閉'],
+    ['群體互動','開放','開放／停用'],['幹部交接','開放','開放／停用'],['求助時限','24','超過幾小時提醒教師'],
+    ['設備','總務股長','職務或幹部代號，空白交教師'],['掃具','衛生股長','職務或代號'],['作業','學藝股長','職務或代號'],['班務','班長','職務或代號'],['互助','副班長','職務或代號'],
+    ['挑戰開票','自動','自動（週二起）／開票／暫停'],['挑戰門檻','1','最低參與人數']]);
+  create('求助與交接',['編號','時間','類型','內容','提出者','指定代號','狀態','更新時間','處理紀錄','班務編號','處理者']);
+  create('每週挑戰',['名稱','指標','目標','成就名稱','開放／停用'],[
+    ['一起把事情做好','班務次數','15','行動之星','開放'],['合作無間','互助次數','3','互助之星','開放'],['自主管理','幹部次數','5','自治之星','開放'],['每日進步','班務點數','100','成長之星','開放']]);
+  create('挑戰票箱',['週一','候選快照','已投座號','累計票數','當選挑戰','達標日期','開票狀態']);
   create('城市建設',['建設名稱（固定）','每次造價','開放／停用','展示／隱藏'],civicDefaults_());
   create('班旗票選',['輪次（新輪另加一列）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低票數','已投座號','代表色票數','圖案票數','開票結果','代表色','圖案','開票時間'],
     [['第一屆班旗','開放','','1','','','','','','','']]);
@@ -1916,7 +1930,8 @@ function campusData_(ss,today){
     if(!w||w.date<today||known.has(w.date+'|'+w.title)||cfg['自動收件']==='關閉')continue;
     known.add(w.date+'|'+w.title);candidates.push(w);
   }
-  return {ss,today,cfg,num,rules,seats,people,list,history,records,candidates,attendance,...presence_(attendance,today)};
+  const self=Object.fromEntries(read('自主班務設定',2)),tickets=read('求助與交接',11);
+  return {self,tickets,ss,today,cfg,num,rules,seats,people,list,history,records,candidates,attendance,...presence_(attendance,today)};
 }
 function acceptWork_(c,choices){
   const additions=c.candidates.filter(w=>choices.includes(w.date+'|'+w.title)).map(w=>[w.date,w.title,'聯絡簿',false,w.subject,w.owner]);
@@ -1956,7 +1971,8 @@ function campusTasks_(day,c){
     if(!t.duty)continue;
     const assignees=c.people.filter(r=>r[0]===t.duty||r[1]===t.duty)
       .map(r=>campusRole_(r,c.people,c.absent)).filter(Boolean);
-    t.owner=assignees.join('、')||'待指派';
+    const transfer=c.tickets?.filter(r=>r[1].startsWith(c.today)&&r[2]==='交接'&&r[9]===t.id).pop();
+    t.owner=transfer?deskOwner_(c,transfer[5]):assignees.join('、')||'待指派';
   }
 }
 function permitTask_(item,op,role,staff){
@@ -2422,9 +2438,86 @@ function campusWeek_(c,state,works){
   try{state.sky=skyWorld_(c,past,state,works)}catch(e){state.skyError=String(e.message||e)}
   return {row,points,goal:num('共同目標',100),reward:c.cfg['共同獎勵']||''};
 }
+function deskOwner_(c,id){
+  if(!id||id==='教師')return '教師';
+  const r=c.people.find(x=>x[1]===id&&x[3]==='TRUE')||c.people.find(x=>x[0]===id&&x[3]==='TRUE');
+  const owner=campusRole_(r,c.people,c.absent);
+  return !owner||owner==='待指派'?'教師':owner;
+}
+function challenge_(c,state,week,seat='',input=null){
+  const monday=state.monday,ss=c.ss,book=ss.getSheetByName('挑戰票箱');
+  const rows=c.rounds||(c.rounds=classRows_(book,7));
+  const numbers={'班務次數':week.row[5],'幹部次數':week.row[9],'班務點數':week.points,
+    '互助次數':c.tickets.filter(r=>r[2]!=='私人'&&r[2]!=='交接'&&r[6]==='完成'&&r[7]>=monday).length};
+  const i=rows.findIndex(r=>r[0]===monday);
+  const options=i<0?campusRead_(ss,'每週挑戰',5).filter(r=>r[0]&&Object.prototype.hasOwnProperty.call(numbers,r[1])&&Number.isSafeInteger(+r[2])&&+r[2]>0&&r[4]!=='停用').slice(0,8):JSON.parse(rows[i][1]);
+  if(!options.length||new Set(options.map(o=>o[0])).size!==options.length){if(input)throw Error('本週未開放');return null}
+  const row=i<0?[monday,JSON.stringify(options),'',JSON.stringify(options.map(()=>0)),'','','']:rows[i].slice();
+  const before=JSON.stringify(row),used=new Set(row[2].split(',').filter(Boolean)),counts=JSON.parse(row[3]);
+  const mode=c.self['挑戰開票'],min=Math.max(1,Number(c.self['挑戰門檻'])||1);
+  const close=mode==='開票'||mode==='自動'&&c.today>monday&&used.size>=min;
+  if(input){
+    if(!seat||!c.seats.includes(seat)||input.version!==row[1]||used.has(seat)||mode==='暫停'||close||row[6]||!Number.isInteger(input.choice)||!options[input.choice])throw Error('挑戰已更新或已投票');
+    used.add(seat);counts[input.choice]++;row[2]=[...used].join(',');row[3]=JSON.stringify(counts);
+  }
+  if(!row[6]&&(close||mode==='自動'&&c.today>monday&&used.size>=min||used.size&&used.size===c.seats.length)){
+    row[6]=used.size<min?'未達門檻':'已開票';
+    if(used.size>=min)row[4]=options[counts.indexOf(Math.max(...counts))][0];
+  }
+  const pick=options.find(r=>r[0]===row[4]),value=pick?numbers[pick[1]]:0;
+  if(pick&&value>=+pick[2]&&!row[5]){
+    const archive=ss.getSheetByName('班級回憶館'),id=monday+'|挑戰|'+pick[0];
+    if(!classRows_(archive,6).some(r=>r[0]===id))campusAppend_(archive,[[id,c.today,pick[0],pick[3],pick[2],pick[1]]]);
+    row[5]=c.today;
+  }
+  if(JSON.stringify(row)!==before){
+    const idx=i<0?rows.length:i;
+    book.getRange(idx+2,1,1,7).setNumberFormat('@').setValues([row]);rows[idx]=row;
+  }
+  return {week:monday,options,version:row[1],cast:used.size,voted:used.has(seat),counts:row[6]?counts:null,
+    status:row[6]|| (mode==='暫停'?'暫停':'投票中'),pick,value,done:row[5],min};
+}
+function serviceDesk_(c,who,input,stamp,items){
+  const {teacher,seat,staff}=who,me=seat?'學生'+seat:teacher?'教師':staff?.[1],rows=c.tickets;
+  const sheet=c.ss.getSheetByName('求助與交接'),handoff=c.self['幹部交接']!=='停用';
+  const active=!!staff&&campusRole_(staff,c.people,c.absent)===me;
+  const targets=c.people.filter(r=>r[1]!==me&&r[3]==='TRUE'&&campusRole_(r,c.people,c.absent)===r[1]).map(r=>r[1]);
+  const owner=r=>r[2]==='私人'?'教師':deskOwner_(c,r[5]);
+  const manage=r=>teacher||active&&r[2]!=='私人'&&r[6]!=='請教師協助'&&owner(r)===me;
+  const op=input.op;
+  if(op==='ask'||op==='passTask'){
+    const task=items.find(t=>t.id===input.item&&t.duty&&t.status==='待完成');
+    const transfer=op==='passTask',type=transfer?'交接':input.category;
+    if(transfer){
+      if(!handoff||!task||!targets.includes(input.target)||!teacher&&!(active&&task.owner.split('、').includes(me)))throw Error('交接權限或工作已變更');
+    }else if(!me||c.cfg['開放回報']==='否'||!['設備','掃具','作業','班務','互助','私人'].includes(type))throw Error('無法送出求助');
+    if(type==='私人'&&!seat)throw Error('請使用學生帳號');
+    const to=transfer?input.target:type==='私人'?'教師':c.self[type]||'教師';
+    const r=[Utilities.getUuid(),stamp,type,(transfer?task.label+' · ':'')+workTitle_(input.note),me,to,transfer?'已交接':'待處理',stamp,'',transfer?task.id:'',''];
+    campusAppend_(sheet,[r]);rows.push(r);
+    if(transfer)task.owner=to;
+  }
+  if(op==='handleHelp'){
+    const idx=rows.findIndex(r=>r[0]===input.id),r=rows[idx];
+    if(!r||!manage(r)||r[2]==='交接'||r[6]==='完成'||r[6]!==input.previous||!['處理中','完成','請教師協助'].includes(input.status))throw Error('求助已更新或權限不足');
+    r[6]=input.status;r[7]=stamp;r[8]=workTitle_(input.note);r[10]=me;
+    if(input.status==='請教師協助')r[5]='教師';
+    sheet.getRange(idx+2,6,1,6).setNumberFormat('@').setValues([r.slice(5)]);
+  }
+  const limit=Math.max(1,+c.self['求助時限']||24);
+  const list=rows.filter(r=>teacher||manage(r)||me&&r[4]===me&&(r[2]!=='私人'||!!seat)).map(r=>({
+    id:r[0],date:r[1],type:r[2],note:r[3],owner:owner(r),from:teacher?r[4]:'',status:r[6],reply:r[8],can:manage(r),
+    overdue:r[6]!=='完成'&&r[2]!=='交接'&&Date.parse(stamp.replace(' ','T')+'+08:00')-Date.parse(r[1].replace(' ','T')+'+08:00')>=limit*3600000
+  })).reverse();
+  return {list,targets:handoff&&(active||teacher)?targets:[],acting:active?c.people.filter(r=>r[1]!==me&&campusRole_(r,c.people,c.absent)===me).map(r=>r[0]):[]};
+}
 function campusHome_(state,c,works,week){
   const {cfg,num}=c;
-  return {goal:week.goal,points:week.points,reward:week.reward,
+  const {self,tickets}=c;
+  const guide=campusRead_(c.ss,'班務導航',5).filter(r=>/^([01]\d|2[0-3]):[0-5]\d$/.test(r[0])&&r[4]!=='停用').sort((a,b)=>b[0].localeCompare(a[0]));
+  const cityDay={guide,weather:self['校園天氣'],time:self['校園時光'],social:self['群體互動']!=='停用',
+    open:tickets.filter(r=>!['交接','私人'].includes(r[2])&&r[6]!=='完成').length,challenge:challenge_(c,state,week)};
+  return {cityDay,goal:week.goal,points:week.points,reward:week.reward,
     sound:cfg['課前提示音']==='是',auto:cfg['自動切換']!=='否',lead:num('放學提醒分鐘',10),
     reminders:c.rules.filter(r=>r[2]).map(([name,min,note,bell])=>({name,min:Number(min),note,bell:bell==='是'})),
     lunch:c.seats.length-c.absent.length,
@@ -2499,7 +2592,13 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   if(op!=='read'&&input.day!==today)throw Error('日期已更新，請重新登入');
   const councilOp=['propose','reviewProposal','castProposal','closeProposal','finishProposal'].includes(op);
   if(op==='read'||councilOp)out.council=councilDesk_(c,who,input,stamp);
-  if(councilOp){
+  if(op==='passTask'&&input.workVersion!==state.routine.version)throw Error('請重新整理班務');
+  if(op==='challengeVote'&&!seat)throw Error('請由學生投票');
+  out.service=serviceDesk_(c,who,input,stamp,items);
+  out.challenge=challenge_(c,state,week,seat,op==='challengeVote'?input:null);
+  if(['ask','handleHelp','passTask','challengeVote'].includes(op)){
+    // Applied under the same planner lock as attendance and routine updates.
+  }else if(councilOp){
     // Council writes and reads share the existing planner lock.
   }else if(op==='flagVote'){
     if(!seat||!state.sky?.town?.flag)throw Error('請確認班旗已落成並使用學生帳號');

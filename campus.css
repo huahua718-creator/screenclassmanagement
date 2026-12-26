@@ -53,3 +53,5 @@
 .campus-desk .flag-choices button[aria-pressed=true]{background:#dcfaf0;border-color:#088579}
 .flag-choices button[style]::before{content:'';display:inline-block;background:var(--swatch);width:.82em;height:.82em;margin-right:.3em;border-radius:50%}
 @media(max-width:760px){.flag-grid{grid-template-columns:1fr}.flag-preview canvas{height:115px;width:auto}}
+
+.campus-desk nav{flex-wrap:wrap}.campus-desk nav button{min-width:5em}

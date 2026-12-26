@@ -22,6 +22,7 @@ function skyPlaces(count,built=[]){
     put('ball',1278,513,1,22);put('ball',1379,477,-1,19);
   }
   pair('talk',729,485);
+  places.slice(-2).forEach((p,i)=>p.pair=i);
   pair('read',garden?301:152,garden?703:662,84);
   pair('talk',729,808,90);
   places.slice(-2).forEach(p=>p.gardenSeat=true);
@@ -119,6 +120,9 @@ function skyAssign(world,offset){
   if(world.town?.levels?.[3]?.visible&&world.town.levels[3].tier){
     for(const p of places)if(p.gardenSeat){p.bench=true;p.y=823}
   }
+  if(world.social){
+    for(const p of places)if(p.pair!==undefined)p.stroll=true;
+  }
   if(world.town?.levels?.[4]?.visible&&world.town.levels[4].tier){
     for(const p of places)if(p.gardenWalk)p.petWalk=true;
   }
@@ -154,6 +158,13 @@ function skyAssign(world,offset){
 }
 function skyTrip(p,t,n){
   const pose=skyPose(p,t,n);
+  if(p.stroll){
+    const u=t%14;
+    if(u<10){
+      pose.x+=48*Math.sin(u*Math.PI/5);pose.kind='walk';
+      pose.face=Math.cos(u*Math.PI/5)>0?1:-1;pose.step=Math.round(3*Math.sin(t*12+p.pair));
+    }
+  }
   const actor={...pose,index:p.index,look:p.look};
   const sit=()=>{
     if(p.bench){actor.kind=Math.floor(t/6+p.index)%3===0?'read':'sit';actor.bench=true}
@@ -163,7 +174,7 @@ function skyTrip(p,t,n){
   const {id,chair,group,groups}=p.visit;
   const period=32*groups;
   // Leave the first visit slot vacant so garden activities span a full trip.
-  const cycle=p.bench||p.petWalk?period*2:period;
+  const cycle=p.bench||p.petWalk||p.stroll?period*2:period;
   const u=(t+13+id*3-chair*1.4-group*32+period+cycle)%cycle;
   if(u>=28)return sit();
   const [dx,dy]=skyPlots[id];
@@ -180,6 +191,23 @@ function skyTrip(p,t,n){
   return {...actor,x:x+(x2-x)*f,y:y+(y2-y)*f,kind:'walk',
     face:(x2>=x?1:-1)*(u<6?1:-1),step:Math.round(3*Math.sin(18*t)),
     size:home.size*(1-.45*k),alpha:Math.min(1,(1-k)*10)};
+}
+function citySky(day,date,time){
+  const hour=Number(time.slice(0,2));
+  const phase=day.time==='自動'||!day.time?hour<5?'夜晚':hour<8?'清晨':hour<11?'上午':hour<14?'中午':hour<17?'下午':hour<19?'傍晚':'夜晚':day.time;
+  const weather=day.weather==='自動'?['晴天','陰天','晴天','雨天','晴天'][Math.abs(Math.floor(Date.parse(date)/86400000)+Math.floor(hour/4))%5]:day.weather;
+  return {phase,weather};
+}
+function cityGuide(day,time,items,progress,current){
+  const guide=day.guide.find(r=>r[0]<=time);
+  if(!guide)return null;
+  const pending=items.filter(i=>i.status==='待完成');
+  const job=pending.find(i=>i.slot&&[guide[1],current?.name].includes(i.slot))||pending.find(i=>i.group===guide[1])||pending[0];
+  const work=progress.find(w=>w.done<w.total),v=day.challenge;
+  const hints={'作業':work&&work.title+' · '+work.done+' / '+work.total,'班務':job&&job.label+' · '+pending.length+' 項待辦',
+    '求助':day.open?'還有 '+day.open+' 件求助待處理':'','挑戰':v&&(v.pick?v.pick[0]+' · '+(v.done?'已達標':v.value+' / '+v.pick[2]):'每週挑戰 · '+v.status+' '+v.cast+' 票')};
+  const key=[guide[2],'班務','作業','求助','挑戰'].find(k=>hints[k]);
+  return {title:guide[1]+'導航',note:guide[3],key,detail:hints[key]||'目前沒有待辦'};
 }
 function createSkyCampus(){
   const el=id=>document.getElementById(id), root=el('skyHome'),map=el('skyActors'),ctx=map.getContext('2d');
@@ -459,6 +487,38 @@ function createSkyCampus(){
   }
   let focus=null,cast=[],festival=null;
   const scene=el('skyScene'),panel=el('skyDialog');
+  const guide=document.createElement('button');guide.id='skyGuide';guide.hidden=true;
+  el('skyPeriod').after(guide);
+  let climate={},social=false,guideTab='';
+  guide.onclick=()=>campusDesk(true,guideTab);
+  function atmosphere(t){
+    const rain=climate.weather==='雨天',snow=climate.weather==='雪天';
+    if(rain||snow){
+      ctx.fillStyle=rain?'#d9f5ffbd':'#ffffffdf';
+      for(let i=0;i<(rain?205:105);i++){
+        const y=(i*233+t*(rain?585:54))%1024,x=(i*379+1600-(rain?y*.2:25*Math.cos(t+i)))%1536;
+        if(rain){ctx.fillRect(x,y,2,10);ctx.fillRect(x-2,y+10,2,9)}
+        else ctx.fillRect(x,y,6,6);
+      }
+    }else if(climate.phase==='夜晚'){
+      for(let i=0;i<54;i++){
+        ctx.fillStyle=Math.sin(i+t*3)>.1?'#fff39e':'#ffe38477';
+        const x=(i*281)%1500+16,y=24+i*43%151;
+        ctx.fillRect(x-4,y,10,2);ctx.fillRect(x,y-4,2,10);
+        if(i<20)ctx.fillRect(300+i*45+14*Math.sin(t+i),720+70*Math.sin(i+t*.6),6,6);
+      }
+    }
+  }
+  function umbrella(x,y,i){
+    ctx.save();ctx.translate(x,y);ctx.fillStyle='#182547';ctx.fillRect(16,-103,4,64);
+    for(let j=-5;j<=5;j++){
+      const h=Math.round(Math.sqrt(1-(j/6)**2)*30);
+      ctx.fillStyle='#132749';ctx.fillRect(j*10-6,-103-h,13,h+5);
+      ctx.fillStyle=j%3===0?'#fff6cf':['#fd846c','#4edec8','#ffd866','#ad9cf8'][i%4];
+      ctx.fillRect(j*10-4,-101-h,10,h+1);
+    }
+    ctx.restore();
+  }
   function pixel(g){
     return (x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
   }
@@ -692,6 +752,17 @@ function createSkyCampus(){
     }
     ctx.clearRect(0,0,map.width,map.height);
     cast=actors.map(a=>skyTrip(a,animTime,actors.length));
+    if(social){
+      const friends=cast.filter(a=>!a.phase&&a.kind==='walk'&&a.y<720).sort((a,b)=>a.x-b.x);
+      for(let j=1;j<friends.length;j+=2){
+        const a=friends[j-1],b=friends[j],d=Math.hypot(a.x-b.x,a.y-b.y);
+        if(d<210&&d>49&&animTime%9<5){
+          a.face=1;b.face=-1;a.gesture=b.gesture=d<105?'擊掌':'揮手';
+        }
+      }
+      const cheer=animTime%9>4.3&&animTime%9<6;
+      for(const a of cast)if(!a.phase&&a.kind==='talk'&&cheer)a.gesture='歡呼';
+    }
     for(const b of world.buildings)if(b.date)exterior(b,cast.filter(a=>a.id===b.id));
     civicScene(ctx,world,animTime,cast,pet);
     if(animTime<pet.until&&civicActive(world,5))for(const a of cast){
@@ -722,6 +793,8 @@ function createSkyCampus(){
         ctx.restore();
       }
       avatar(ctx,look,x,y,size*2,face,a);
+      if(climate.weather==='雨天'&&!a.phase&&kind!=='ball'&&!a.bench)umbrella(x,y-size*12,a.index);
+      if(climate.weather==='雪天'&&!a.phase){ctx.fillStyle=a.index%2?'#cf4255':'#087976';ctx.fillRect(x-size*10,y-size*35,size*20,7);ctx.fillRect(x+size*5,y-size*35,7,22)}
       if((kind==='talk'||kind==='sit')&&a.beat===0&&face===1){
         ctx.save();ctx.translate(Math.round(x),Math.round(y-size*65));ctx.scale(2,2);
         ctx.fillStyle=ink;ctx.fillRect(5,-13,23,12);ctx.fillRect(9,-2,4,4);
@@ -749,6 +822,7 @@ function createSkyCampus(){
     if(prizes.includes('彩旗'))for(let j=0;j<12;j++)r(470+j*40,54+Math.sin(j/4)*35,24,25,j%2?'#ffeb61':'#f37a6a');
     if(prizes.includes('紀念碑')){r(859,839,52,14,ink);r(868,789,34,50,'#d29042');r(873,793,24,38,'#ffdf81')}
     if(prizes.includes('藏書'))for(let j=0;j<6;j++)r(1092+j*9,747,8,31,j%2?'#2080ab':'#ffa848');
+    atmosphere(animTime);
     for(let i=0;i<34;i++){
       const t=animTime*(.5+(i%4)*.12)+i*9;
       const x=(i*113+40*t+Math.sin(t)*30)%1536,y=(i*277+58*t)%1024;
@@ -946,7 +1020,8 @@ function createSkyCampus(){
       }
     }
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
-    const key=JSON.stringify([civicActive(world,3),civicActive(world,4),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
+    world.social=!!state.campus.cityDay?.social;
+    const key=JSON.stringify([world.social,civicActive(world,3),civicActive(world,4),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
     if(key!==shown){
       const n=world.avatars.length,offset=Number(oldSlot.split('-').at(-1))||0;
       actors=skyAssign(world,Math.floor(offset/10));
@@ -997,6 +1072,20 @@ function createSkyCampus(){
     el('skyTime').textContent=time.slice(0,5);
     el('skyDate').textContent=state.today.slice(5).replace('-',' / ')+'　'+el('homeDay').textContent;
     const hint=state.campus.reminders.find(r=>next&&[next.name,next.subject].includes(r.name))?.note;
+    const day=state.campus.cityDay;
+    guide.hidden=true;
+    if(day){
+      const tip=cityGuide(day,time,state.routine.items,state.campus.progress,current);
+      guide.hidden=!tip;
+      if(tip){
+        guideTab=({'求助':'自主求助','挑戰':'每週挑戰'})[tip.key]||'任務';
+        const msg=tip.title+'　›　'+tip.detail+'\n'+tip.note;
+        if(guide.textContent!==msg)guide.textContent=msg;
+      }
+      climate=citySky(day,state.today,time);social=day.social;
+      scene.dataset.phase=climate.phase;scene.dataset.weather=climate.weather;
+      el('skyDate').textContent+='　'+[climate.phase,climate.weather].filter(k=>k&&k!=='關閉').join(' · ');
+    }
     el('skyPeriod').textContent=[current?.name||(next?'下課時間':'自由時間'),next&&'下一節 '+(next.subject||next.name)].filter(Boolean).join(' · ')+((hint||next?.note)?'\n'+(hint||next.note):'');
     const note=el('homeTasks').querySelector('p')?.lastChild?.textContent||el('homeTasks').textContent;
     el('skyNote').textContent=note;

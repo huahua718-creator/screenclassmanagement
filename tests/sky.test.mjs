@@ -306,3 +306,28 @@ test('the public bench seats two students without duplicating avatars or changin
  for(const p of pair)assert.ok([0,6,12].some(t=>g.skyTrip(p,t,30).kind==='read'));
  w.town.levels[3].visible=false;assert.ok(!g.skyAssign(w,0).some(a=>a.bench));
 });
+
+test('city guide prioritizes the configured scene and skips completed jobs',()=>{
+ const d={guide:[['16:00','放學','班務','檢查'],['07:00','晨間','作業','整理']],open:1};
+ assert.equal(g.cityGuide(d,'06:59',[],[]),null);
+ assert.equal(g.cityGuide(d,'16:01',[{status:'已完成'}],[]).key,'求助');
+ assert.equal(g.cityGuide(d,'07:30',[],[{title:'A',done:1,total:2}]).key,'作業');
+ assert.equal(g.citySky({time:'自動',weather:'雨天'},'2026-12-27','19:01').phase,'夜晚');
+});
+test('delegation follows confirmed absence, excludes private content and ends upon return',()=>{
+ const person=(id,sub,no)=>['班長',id,'','TRUE','','','','','','','',sub,'',no];
+ const a=person('A','B','01'),b=person('B','','02'),c={people:[a,b],ss:{getSheetByName:()=>null},self:{},absent:['01'],tickets:[['id','2026-12-26 01:00:00','私人','私密','學生01','教師','待處理']]};
+ assert.equal(g.deskOwner_(c,'A'),'B');
+ const read=who=>g.serviceDesk_(c,who,{},'2026-12-27 10:00:00',[]);
+ assert.equal(read({staff:b}).list.length,0);assert.equal(read({seat:'02'}).list.length,0);
+ assert.equal(read({teacher:true}).list[0].overdue,true);assert.equal(read({seat:'01'}).list.length,1);
+ c.absent=[];assert.equal(g.deskOwner_(c,'A'),'A');
+});
+test('weekly votes hide counts until closing, reject duplicates and award only once',()=>{
+ const table={'每週挑戰':[['齊心','班務次數','2','花園','開放']],'挑戰票箱':[],'班級回憶館':[]};
+ const c={today:'2026-12-21',seats:['01','02'],self:{挑戰開票:'自動'},tickets:[],ss:{getSheetByName:n=>({getLastRow:()=>table[n].length+1,getRange:i=>({getDisplayValues:()=>table[n],setNumberFormat(){return this},setValues:([r])=>table[n][i-2]=r})})}};
+ const run=(seat,input)=>g.challenge_(c,{monday:'2026-12-21'},{row:[0,0,0,0,0,2]},seat,input);
+ const vote={choice:0,version:run().version};
+ assert.equal(run('01',vote).counts,null);assert.throws(()=>run('01',vote));
+ assert.equal(run('02',vote).done,c.today);run();assert.equal(table['班級回憶館'].length,1);
+});
