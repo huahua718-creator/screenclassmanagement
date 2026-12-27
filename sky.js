@@ -1092,6 +1092,6 @@ function createSkyCampus(){
     const note=el('homeTasks').querySelector('p')?.lastChild?.textContent||el('homeTasks').textContent;
     el('skyNote').textContent=note;
   }
-  return {tick,hide,editor,ballotView,lifePanel,updateLife};
+  return {avatar,tick,hide,editor,ballotView,lifePanel,updateLife};
 }
 if(typeof document!=='undefined')window.SkyCampus=createSkyCampus();

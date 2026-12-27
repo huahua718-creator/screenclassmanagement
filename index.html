@@ -1106,8 +1106,11 @@
 <link rel="stylesheet" href="sky.css">
 <script defer src="city.js"></script>
 <script defer src="sky.js"></script>
+<link rel="stylesheet" href="demo.css">
+<script defer src="demo.js"></script>
 </head>
 <body>
+  <div id="familyWait" hidden role="status">正在載入家長聯絡簿…</div>
 
   <!-- 全域頂部導覽列 -->
   <header>
@@ -1999,14 +2002,14 @@
       <!-- 狀態卡片 (自動區分 Demo試用 / 正式版) -->
       <div id="systemModeStatusCard" style="margin-bottom:15px; padding:12px; border-radius:10px; font-size:0.88rem; line-height:1.5;"></div>
       
-      <div style="margin-bottom:15px;">
+      <div data-private-setting style="margin-bottom:15px;">
         <label style="font-weight:bold; display:block; margin-bottom:5px;">Google Apps Script (GAS) 部署網址：</label>
         <input type="text" id="settingGasUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%; padding:10px; border-radius:6px; border:1px solid #ccc; font-size:0.9rem;">
         <button class="btn-primary" style="width:100%; margin-top:8px; padding:8px;" onclick="saveGasUrlSetting()">💾 儲存自訂 GAS 網址</button>
         <button class="btn-outline" style="width:100%; margin-top:6px; padding:6px; font-size:0.85rem; color:#475569;" onclick="resetDefaultGasUrl()">🔄 恢復預設範例 GAS 網址</button>
       </div>
 
-      <hr style="margin:15px 0; border:none; border-top:1px solid #e2e8f0;">
+      <hr data-private-setting style="margin:15px 0; border:none; border-top:1px solid #e2e8f0;">
 
       <!-- 🎨 快速佈景主題切換按鍵 -->
       <div style="margin-bottom:15px; background:#f8fafc; padding:12px; border-radius:10px; border:1px solid #e2e8f0;">
@@ -2034,7 +2037,7 @@
       </div>
 
       <!-- 🔒 教師安全管理密碼說明（由 Google 試算表 Settings 分頁控制） -->
-      <div style="margin-bottom:15px; background:var(--theme-card-bg, #f8fafc); padding:12px; border-radius:10px; border:1px solid var(--theme-card-border, #e2e8f0);">
+      <div data-private-setting style="margin-bottom:15px; background:var(--theme-card-bg, #f8fafc); padding:12px; border-radius:10px; border:1px solid var(--theme-card-border, #e2e8f0);">
         <div style="font-weight:bold; font-size:0.95rem; color:var(--theme-card-text, #1e293b); display:flex; align-items:center; gap:6px;">
           <span>🔒</span><span>大屏與教師管理 PIN 碼</span>
         </div>
@@ -2044,11 +2047,11 @@
         </div>
       </div>
 
-      <hr style="margin:15px 0; border:none; border-top:1px solid #e2e8f0;">
+      <hr data-private-setting style="margin:15px 0; border:none; border-top:1px solid #e2e8f0;">
 
-      <h4 style="font-weight:bold; margin-bottom:12px; text-align:center; color:#1e293b;">📱 教師手機端快速連線 QR Code</h4>
+      <h4 data-private-setting style="font-weight:bold; margin-bottom:12px; text-align:center; color:#1e293b;">📱 教師手機端快速連線 QR Code</h4>
 
-      <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:14px; text-align:center; margin-bottom:12px;">
+      <div data-private-setting style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:14px; text-align:center; margin-bottom:12px;">
         <!-- 🔒 未解鎖狀態 (輸入 PIN 碼才能顯示 QR Code，防學生掃描惡搞) -->
         <div id="teacherQrLockedBox">
           <div style="font-size:0.85rem; color:#475569; margin-bottom:10px; line-height:1.45;">
@@ -2082,7 +2085,7 @@
       </div>
 
       <div style="display:flex; flex-direction:column; gap:10px;">
-        <button class="btn-purple" style="padding:12px; font-size:1rem;" onclick="copyParentLink()">
+        <button class="btn-purple" data-private-setting style="padding:12px; font-size:1rem;" onclick="copyParentLink()">
           📋 複製家長專用連結 (發至 LINE 群組)
         </button>
 
@@ -2159,6 +2162,7 @@
     let GAS_WEB_APP_URL = DEFAULT_GAS_URL;
     const urlParams = new URLSearchParams(window.location.search);
     const userRole = urlParams.get('role') || 'screen';
+    if(userRole.toLowerCase().trim()==='parent')document.getElementById('familyWait').hidden=false;
     const pendingClearTimers = new Map();
     let canvas, ctx, isDrawing = false, mode = 'pen';
     let todayStr = '', tomorrowStr = '';
@@ -2200,7 +2204,11 @@
       return key;
     }
 
+    function publicDisplay() {
+      return userRole.trim().toLowerCase()==='screen' && isDemoMode() && getDemoTenantId()==='demo';
+    }
     function updateSystemModeUI() {
+      document.body.classList.toggle('demo-settings',isDemoMode());
       const isDemo = isDemoMode();
       const tenantId = getDemoTenantId();
 
@@ -2232,16 +2240,17 @@
           statusCard.style.color = '#92400e';
           statusCard.innerHTML = `
             <div style="font-weight:bold; display:flex; align-items:center; gap:6px;">
-              <span>🟢</span><span>目前模式：Demo 7 天試用模式</span>
+              <span>🟢</span><span>${publicDisplay()?'公共 Demo · 展示模式':'目前模式：Demo 7 天試用模式'}</span>
             </div>
             <div style="font-size:0.82rem; margin-top:4px;">
-              當前試用班級代號：<strong>${tenantId}</strong>（有效期 1 週）。<br>
+              當前班級代號：<strong id="settingsTenant"></strong>。<br>
               隨時點擊下方按鈕複製專屬試算表轉為永久正式版。
             </div>
             <button class="btn-warning demo-only" style="width:100%; margin-top:8px; padding:6px; font-size:0.85rem; font-weight:bold;" onclick="closeSystemSettingsModal(); openCopyTemplateModal();">
               📋 建立我的專屬試算表 (轉正式版)
             </button>
           `;
+          document.getElementById('settingsTenant').textContent=tenantId;
         } else {
           statusCard.style.background = '#ecfdf5';
           statusCard.style.border = '1px solid #a7f3d0';
@@ -2271,7 +2280,7 @@
 
     function promptSwitchDemoTenant() {
       const input = document.getElementById('demoTenantInput');
-      if (input) input.value = getDemoTenantId();
+      if (input) input.value = publicDisplay() ? '' : getDemoTenantId();
       const modal = document.getElementById('tenantSwitchModal');
       if (modal) modal.style.display = 'flex';
     }
@@ -2287,6 +2296,11 @@
         alert("請輸入試用班級或教師名稱！");
         return;
       }
+      if(publicDisplay() && val==='demo') return alert('請另取試用名稱，demo 是公共展示班。');
+      const next = new URL(location.href);
+      next.searchParams.delete('tenant');
+      next.searchParams.delete('tenantId');
+      history.replaceState({},'',next);
       setDemoTenantId(val);
       alert(`已切換至試用班級：【${val}】！系統即將重新載入。`);
       closeTenantSwitchModal();
@@ -2318,6 +2332,10 @@
       return sendClassRequest(action,payload);
     }
     async function sendClassRequest(action, payload = {}) {
+      if (publicDisplay()) {
+        const result = demoBoards(action);
+        if (result !== undefined) return result;
+      }
       if (!GAS_WEB_APP_URL) {
         openSystemSettingsModal();
         throw new Error("尚未設定 GAS 部署網址，請先儲存網址。");
@@ -2347,7 +2365,7 @@
       updateSystemModeUI(); // 🟢 優先處理 GAS 網址自動匯入與寫入
       updateClassCodeUI();  // 🟢 更新 6 碼班級代碼徽章與狀態
       updateEventCountdownUI(); // 🟢 更新大屏頂部倒數日顯示
-      pingGAS();
+      if (!publicDisplay()) pingGAS();
       initDates();
 
       // 🟢 檢查是否有指定 page 參數（如 ?page=seating）
@@ -2375,6 +2393,7 @@
         document.getElementById('mainScreen').style.display = 'flex';
         document.getElementById('headerBtns').style.display = 'flex';
         
+        setupScreen();
         initClassHome();
         initCanvas(); // ★ 關鍵修復：補上原本遺漏的畫布初始化呼叫
         updateDynamicTitles('screen');
@@ -2600,7 +2619,12 @@
       localStorage.setItem('GAS_WEB_APP_URL', DEFAULT_GAS_URL);
       localStorage.removeItem('CLASS_CODE');
       GAS_WEB_APP_URL = DEFAULT_GAS_URL;
-      alert("已切換為公共 Demo 試用模式！");
+      localStorage.removeItem('DEMO_TENANT_ID');
+      const next = new URL(location.href);
+      next.searchParams.delete('tenant');
+      next.searchParams.delete('tenantId');
+      history.replaceState({},'',next);
+      alert("已切換為公共 Demo 展示模式！");
       closeClassCodeModal();
       location.reload();
     }
@@ -2899,7 +2923,7 @@ function clearEventCountdownSetting() {
 
 function openSystemSettingsModal() {
   const input = document.getElementById('settingGasUrlInput');
-  if (input) input.value = GAS_WEB_APP_URL;
+  if (input) input.value = isDemoMode() ? '' : GAS_WEB_APP_URL;
 
   // 載入目前的倒數日設定
   const cdCfg = getEventCountdownConfig();
@@ -3525,6 +3549,7 @@ async function registerHandwriting(base64Image) {
 
 // 大屏送出手寫內容
 async function submitHandwriting() {
+      if(publicDisplay()) return promptSwitchDemoTenant();
   const base64Image = canvas.toDataURL('image/jpeg', 0.8);
 
   showLoading("Gemini Vision 正在分析手寫內容...");
@@ -3703,7 +3728,8 @@ async function openReminders() {
   const dates = getWeekDateRanges();
   
   const thisWeekTitleElem = document.getElementById('thisWeekTitle');
-  if (thisWeekTitleElem) {
+  if(publicDisplay()) thisWeekTitleElem.textContent='📅 本週提醒事項（含今天）';
+      else if (thisWeekTitleElem) {
     thisWeekTitleElem.innerText = `📅 本周提醒事項 (${dates.tomorrowStr} ~ ${dates.thisSaturdayStr})`;
   }
 
@@ -3887,7 +3913,10 @@ async function openReminders() {
           btn.className='student-btn';
           const managed=itemTitle.startsWith('【收件】')&&!isDemoMode();
           btn.textContent=no+(managed?' 號 (補交)':' 號 (銷案)');
-          btn.onclick=()=>managed?openWorkDesk(itemTitle):clearSingleStudent(btn,no,itemTitle);
+          if(publicDisplay()){
+            btn.textContent=no+' 號 · '+sampleNames[Number(no)-1];
+            btn.disabled=true;
+          } else btn.onclick=()=>managed?openWorkDesk(itemTitle):clearSingleStudent(btn,no,itemTitle);
           badges.append(btn);
         }
         card.append(title,badges);
@@ -4120,6 +4149,7 @@ async function openReminders() {
 async function setupParentView() {
   document.getElementById('headerBtns').style.display = 'none';
   await updateDynamicTitles('parent');
+      document.getElementById('familyWait').hidden=true;
   document.getElementById('parentScreen').style.display = 'block';
 
   // 直接呼叫您原本寫好的 getWeekDateRanges()
@@ -4352,6 +4382,7 @@ async function updateDynamicTitles(role) {
 }
     // 切換至座位表
 function openSeating() {
+      if(publicDisplay()) return demoSeats();
   const currentOrigin = window.location.origin;
   const gasParam = GAS_WEB_APP_URL ? `&gasUrl=${encodeURIComponent(GAS_WEB_APP_URL)}` : '';
   if (window.location.hostname !== 'script.google.com') {
@@ -4760,6 +4791,7 @@ async function loadLotteryStudents() {
 }
 
 function loadDemoLotteryStudents() {
+  if(publicDisplay()) return demoLottery();
   try {
     lotteryStudentsPool = [];
     const className = localStorage.getItem(getStorageKey('CLASS_NAME')) || '七年三班';
