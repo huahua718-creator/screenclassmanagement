@@ -367,3 +367,9 @@ test('semester rollover snapshots growth, preserves prior projects and rejects d
  assert.equal(h.term,'第二學期');assert.equal(h.projects[0].name,'設計');assert.equal(h.history[0].growth[0][1],3);assert.equal(h.growth[0][1],0);
  assert.throws(()=>run(true,'第二學期'));assert.equal(tables['學期成長'].length,2);
 });
+
+test('hub scripts coexist with the map and sky campus in the browser global scope',()=>{
+ const page=vm.createContext({});
+ for(const file of ['hub.js','city.js','sky.js'])vm.runInContext(readFileSync(new URL('../'+file,import.meta.url),'utf8'),page);
+ assert.equal(typeof page.renderClassHub,'function');assert.equal(typeof page.createCity,'function');
+});

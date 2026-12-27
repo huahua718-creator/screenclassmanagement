@@ -1,5 +1,5 @@
 // The host dialog owns authentication and the inactivity timeout.
-function cityHub({name,data,body,box,run,go,node,button}){
+function renderClassHub({name,data,body,box,run,go,node,button}){
   const h=data.hub,admin=data.teacher,seat=h.seat,p=h.profile;
   const put=(root,tag,text='',cls='')=>{const n=node(tag,text,cls);root.append(n);return n};
   const root=put(body,'div','','hub4');
