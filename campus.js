@@ -310,12 +310,19 @@ function campusDesk(student=false,initial=''){
     if(data.flag)tabs.splice(2,0,['班旗票選',flagPoll]);
     if(data.service)tabs.splice(1,0,['自主求助',services]);
     if(data.challenge)tabs.splice(2,0,['每週挑戰',challenge]);
+    if(data.hub&&typeof cityHub==='function'){
+      const go=k=>{active=k;draw();box.scrollTop=0};
+      const names=[...(data.teacher?['管理中心']:[]),'班級議會','自治專案','成長故事'];
+      tabs.unshift(...names.map(name=>[name,()=>cityHub({name,data,body,box,run,go,node,button})]));
+    }
     if(!tabs.some(t=>t[0]===active))active=data.teacher&&data.service?'摘要':tabs[0][0];
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
       if(label===active)show();
     }
     nav.append(button('更新',()=>run()));
+    box.classList.toggle('v4-open',!!data.hub);
+    if(data.hub)nav.querySelector('.primary')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   async function run(op='read',extra={}){
     if(busy)return;
@@ -339,12 +346,13 @@ function campusDesk(student=false,initial=''){
       }
       if(!box.open)return;
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
-      if(op!=='read')dirty=true;
+      if(op!=='read'&&!(op==='v4'&&extra.cmd==='edit'))dirty=true;
+      if(!result.hub&&data?.hub)result.hub=data.hub;
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);
       status.textContent=data.role+'　'+(op==='read'?'已更新':'已同步至試算表');
       if(op==='passTask')active='自主求助';
-      draw();
+      draw();if(op==='v4')box.scrollTop=0;
     }catch(e){status.textContent=e.message;if(!data)auth={}}
     finally{busy=false;form.inert=nav.inert=body.inert=false}
   }

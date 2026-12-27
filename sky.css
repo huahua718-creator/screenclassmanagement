@@ -132,3 +132,10 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 #skyScene[data-phase="夜晚"]::before{background:linear-gradient(#091848c9,#10227199,#23175692)}
 #skyScene[data-weather="雨天"]::before,#skyScene[data-weather="陰天"]::before{box-shadow:inset 0 30vh 50vh #1b426990}
 #skyScene[data-weather="雪天"]::before{box-shadow:inset 0 -12vh 30vh #f2faffaa}
+
+#skyScene[data-theme="森林"]{background-color:#c0ebc4;background-blend-mode:multiply}
+#skyScene[data-theme="海洋"]{background-color:#adf2ff;background-blend-mode:multiply}
+#skyScene[data-theme="星空"]{background-color:#9092d0;background-blend-mode:multiply}
+#skyScene[data-theme="蒸汽"]{background-color:#ffd4a0;background-blend-mode:multiply}
+#skyScene[data-theme="魔法"]{background-color:#e2beff;background-blend-mode:multiply}
+#skyBrand{max-width:71%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

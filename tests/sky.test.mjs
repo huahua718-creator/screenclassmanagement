@@ -331,3 +331,39 @@ test('weekly votes hide counts until closing, reject duplicates and award only o
  assert.equal(run('01',vote).counts,null);assert.throws(()=>run('01',vote));
  assert.equal(run('02',vote).done,c.today);run();assert.equal(table['班級回憶館'].length,1);
 });
+
+test('teacher editor allowlist and code redaction',()=>{
+ const row=['lead','01','hidden-pin','TRUE',...Array(10).fill('')];
+ g.Utilities={base64EncodeWebSafe:()=> 'v',computeDigest:()=>[],DigestAlgorithm:{SHA_256:'SHA'}};
+ const c={ss:{getSheetByName:()=>({getLastRow:()=>2,getRange:()=>({getDisplayValues:()=>[Array(14).fill(''),row]})})}};
+ assert.throws(()=>g.hubSettings_(c,{seat:'01'},{sheet:'學生'}));
+ assert.throws(()=>g.hubSettings_(c,{teacher:true},{sheet:'班務權限'}));
+ const config=g.hubSettings_(c,{teacher:true},{sheet:'幹部名冊'});
+ assert.ok(!JSON.stringify(config).includes('hidden-pin'));
+ assert.throws(()=>g.hubSettings_(c,{teacher:true},{sheet:'幹部名冊',index:0,cmd:'save',version:'old',values:row}));
+});
+test('meeting speaking order and chair / writer separation',()=>{
+ const m={agenda:['A','B'],step:0,chair:'01',writer:'02',queue:[],notes:[]};
+ const run=(cmd,s)=>g.hubMeeting_(m,cmd,{note:'進度'},s,false,'2026-12-27 10:00');
+ run('speak','03');assert.throws(()=>run('speak','03'));assert.throws(()=>run('minutes','03'));
+ run('minutes','02');assert.throws(()=>run('advance','02'));run('advance','01');
+ assert.equal(m.notes[0].topic,'A');run('adjourn','01');assert.throws(()=>run('speak','04'));
+});
+test('project task owner scope, progress, deadline and finalization',()=>{
+ const p={members:['01'],lead:'01',due:'2027-01-03',tasks:[]};
+ const run=(cmd,s,input={})=>g.hubProject_(p,cmd,{name:'認領',owner:'02',due:p.due,index:0,note:'完成',...input},s,false,['01','02','03'],'2026-12-27');
+ assert.throws(()=>run('addTask','02'));assert.throws(()=>run('addTask','01',{due:'2027-01-04'}));
+ run('addTask','01');run('join','03');assert.throws(()=>run('task','03'));assert.throws(()=>run('complete','01'));
+ run('task','02');run('complete','01');assert.equal(p.closed,'2026-12-27');assert.throws(()=>run('task','02'));
+});
+test('semester rollover snapshots growth, preserves prior projects and rejects duplicate and unauthorized transitions',()=>{
+ g.SpreadsheetApp={flush(){}};
+ g.Utilities={base64EncodeWebSafe:()=> 'v',computeDigest:()=>[],DigestAlgorithm:{SHA_256:'SHA'}};
+ const tables={'城市名片':[['城市名稱','天空']],'學期成長':[],'班級議會':[],'班務日結':[['2026-12-22','3','4','1','1']],
+ '自治專案':[['id','第一學期','2026-12-22','設計','01','2027-01-02','{"tasks":[],"members":["01"],"lead":"01"}','ts']]};
+ const c={today:'2026-12-27',tickets:[],seats:['01'],ss:{getSheetByName:n=>({getLastRow:()=>tables[n].length+1,getRange:i=>({getDisplayValues:()=>tables[n],setNumberFormat(){return this},setValues:rs=>tables[n].push(...rs)})})}};
+ const run=(teacher,term='第一學期')=>g.hubDesk_(c,{}, {teacher},{term,cmd:'semester',name:'第二學期'},'2026-12-27 09:00:00');
+ assert.throws(()=>run(false));const h=run(true);
+ assert.equal(h.term,'第二學期');assert.equal(h.projects[0].name,'設計');assert.equal(h.history[0].growth[0][1],3);assert.equal(h.growth[0][1],0);
+ assert.throws(()=>run(true,'第二學期'));assert.equal(tables['學期成長'].length,2);
+});

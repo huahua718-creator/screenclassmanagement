@@ -1029,6 +1029,8 @@ function createSkyCampus(){
     }
     festival=null;plots(state);city.update();scene.dataset.season=world.city?.season||'';render(0);
     el('skyClass').textContent=world.title;
+    el('skyBrand').firstChild.textContent=(world.profile?.['城市名稱']||'天空校園')+' ';
+    scene.dataset.theme=world.profile?.['主題']||'櫻花';
     const next=world.buildings.find(b=>!b.date);
     el('skyMeter').max=next?.cost||1;el('skyMeter').value=next?world.points:1;
     el('skyTarget').textContent=next?'共同建設 · '+next.name+'　'+world.points+' / '+next.cost:'全校落成 · '+world.points+' 點';

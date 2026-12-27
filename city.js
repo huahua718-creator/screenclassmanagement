@@ -185,6 +185,7 @@ function civicActive(world,i){
   const b=world.town?.levels[i];return !!(b?.visible&&b.tier);
 }
 function civicScene(g,world,t,cast,pet){
+  skylineLandmark(g,world.profile,t);
   const flag=world.town?.flag;
   if(civicActive(world,1)){
     const tier=world.town.levels[1].tier,limit=Math.min(6,3+tier);
@@ -209,6 +210,11 @@ function civicScene(g,world,t,cast,pet){
     pet.x+=(x-pet.x)*k;pet.y+=(y-pet.y)*k;
     g.fillStyle='#18244d44';g.fillRect(pet.x-41,pet.y,82,8);
     civicArt(g,4,pet.x,pet.y,world.town.levels[4].tier,t,2.75);
+    if(world.profile?.['吉祥物']){
+      g.save();g.textAlign='center';g.font='bold 22px sans-serif';
+      const label=world.profile['吉祥物'].slice(0,8),width=g.measureText(label).width+24;
+      g.fillStyle='#152b4df2';g.fillRect(pet.x-width/2,pet.y+7,width,32);g.fillStyle='#ffe6a2';g.fillText(label,pet.x,pet.y+31);g.restore();
+    }
     if(friend&&Math.hypot(x-pet.x,y-pet.y)<30){
       friend.gesture='揮手';
       crest((x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},'愛心',pet.x-77,pet.y-129+6*Math.sin(t*4),4,'#ff4779');
@@ -232,7 +238,7 @@ function cityLandscape(world){
   const g=c.getContext('2d'),{season,islands}=world.city;
   g.scale(2,2);
   const bg=g.createLinearGradient(0,0,0,420);
-  bg.addColorStop(0,({春:'#2599ee',夏:'#117fe3',秋:'#b275b7',冬:'#226cce'})[season]);
+  bg.addColorStop(0,({森林:'#007d77',魔法:'#652392',星空:'#232267',海洋:'#026699',蒸汽:'#a44626'})[world.profile?.['主題']]||({春:'#2599ee',夏:'#117fe3',秋:'#b275b7',冬:'#226cce'})[season]);
   bg.addColorStop(.6,'#71d5ff');bg.addColorStop(1,'#cdefff');
   g.fillStyle=bg;g.fillRect(0,0,800,420);
   // Soft stepped cloud banks with a clear patch of sky behind the school.
@@ -294,7 +300,7 @@ function cityLandscape(world){
     path(-11,1,'#534064');path(4,1,'#734041');
     const lights=world.town?.levels[0];
     if(lights?.visible&&lights.tier){
-      path(-11,2,['#ffc135','#84f1ff','#ff9bd6'][(lights.tier-1)%3]);
+      path(-11,2,({金色:'#ffc135',冰藍:'#49f2ff',粉紅:'#ff77be'})[world.profile?.['橋燈']]||['#ffc135','#84f1ff','#ff9bd6'][(lights.tier-1)%3]);
       for(let j=0;j<=7;j++){
         const [a,z]=at(start+(end-start)*j/7,-11);
         g.fillStyle='#ffef96';g.fillRect(a-1,z-5,3,11);g.fillRect(a-5,z-1,11,3);
@@ -354,7 +360,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
     const w=getWorld(),city=w.city;
     if(!city)return;
     if(!panel.open)dialog('',[]);
-    panel.querySelector('b').textContent=w.title+'　·　我們的天空之城';
+    panel.querySelector('b').textContent=w.title+'　·　'+(w.profile?.['城市名稱']||'我們的天空之城');
     const body=panel.querySelector('section');body.replaceChildren();draw=null;
     const nav=make(body,'div','','city-nav');
     ['群島地圖','建築升級','共同任務','回憶館',...(w.town?['城市建設']:[])].forEach((label,i)=>action(nav,label,()=>show(i),i===tab?'chosen':''));
@@ -483,7 +489,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
   button.onclick=()=>show();
   return {locate,tick(){if(panel.open&&draw)draw()},update(){
     const city=getWorld().city;button.hidden=!city;
-    const nextKey=JSON.stringify([city,getWorld().town,getWorld().avatars,getWorld().vote?.balance]);
+    const nextKey=JSON.stringify([city,getWorld().town,getWorld().profile,getWorld().avatars,getWorld().vote?.balance]);
     if(!city){if(panel.open&&draw)panel.close();return}
     if(city)button.textContent='天空之城　'+city.season+'季 · '+city.islands.filter(b=>b.date).length+'/6';
     if(panel.open&&draw&&stateKey!==nextKey)show();
@@ -703,3 +709,37 @@ function islandStage(canvas,id,world,avatar,clock,update=()=>{}){
   };
 }
 
+
+function skylineLandmark(g,profile,t){
+  if(!profile||profile['城市地標']==='無')return;
+  const theme=profile['主題'],ink='#202346',sun='#ffdc77',cream='#fff4d2';
+  const colors=({櫻花:['#f76987','#ffbdd3'],森林:['#19795b','#91df73'],星空:['#3930a1','#94b2ff'],蒸汽:['#aa402b','#ff995f'],海洋:['#0076a1','#74ebec'],魔法:['#7844a8','#ec9bff']})[theme]||['#157b88','#86e4ff'];
+  g.save();g.translate(profile['地標位置']==='西側'?88:1420,profile['地標位置']==='西側'?373:735);g.scale(3,3);
+  const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+  const box=(x,y,w,h,c)=>{r(x-1,y-1,w+2,h+2,ink);r(x,y,w,h,c)};
+  const star=(x,y)=>{r(x-3,y,7,1,sun);r(x,y-3,1,7,sun);r(x-1,y-1,3,3,cream)};
+  for(let j=0;j<4;j++)r(-23+j*3,j*3,46-j*6,4,ink);
+  box(-24,-4,48,6,colors[0]);r(-23,-4,46,2,colors[1]);
+  if(profile['城市地標']==='星樹'){
+    box(-3,-34,6,30,'#995848');
+    for(const [x,y,w] of [[-19,-29,38],[-15,-38,30],[-10,-46,20],[-5,-52,10]]){
+      box(x,y,w,10,colors[0]);r(x,y,w,3,colors[1]);r(x+2,y+3,w-4,1,cream);
+    }
+    star(0,-56);
+    for(let i=0;i<7;i++)star(i*17%31-15,-18-i*11%22+Math.sin(t*3+i));
+  }else{
+    for(let j=0;j<7;j++){const w=12-Math.floor(j/2);box(-w,-10-j*5,w*2,6,j%3===1?colors[0]:cream);r(w-4,-10-j*5,4,6,'#d5946b')}
+    box(-4,-15,8,10,colors[0]);r(1,-10,2,2,sun);
+    box(-12,-44,24,5,colors[0]);box(-8,-55,16,10,sun);
+    for(let j=0;j<6;j++)box(-11+j*2,-57-j*2,22-j*4,2,colors[0]);
+    if(profile['城市地標']==='風車'){
+      for(let k=0;k<4;k++)for(let j=2;j<25;j++){
+        const a=t*.8+k*Math.PI/2,x=j*Math.cos(a),y=j*Math.sin(a)-42;
+        r(x-3,y-3,7,7,ink);r(x-2,y-2,5,5,j%5===0?colors[1]:cream);
+      }
+      box(-3,-45,7,7,sun);
+    }else{r(-6,-54,12,7,cream);star(6*Math.sin(t*2),-51)}
+  }
+  for(let i=0;i<4;i++)star(i%2?21:-21,-10-(t*9+i*12)%40);
+  g.restore();
+}
