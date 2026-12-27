@@ -160,7 +160,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
     action(d,'啟用新學期',()=>confirm('確認封存本期成長並啟用「'+next.value+'」？')&&send('semester',{name:next.value}));
   }
   for(const x of h.history){
-    const d=detail(x.term+' · '+x.date+' '+x.type,true);
+    const d=detail(x.term+' · '+x.date+' '+x.type,x===h.history[0]);
     put(d,'b',x.city+'　'+x.students+' 位夥伴 · '+x.built+' 種城市建設');
     const lines=[...x.growth.map(pair=>pair.join(' · ')),'班會 '+x.meetings.length+' 場　專案 '+x.projects.length+' 件',...x.projects.map(a=>a.join(' · ')),...x.meetings.map(a=>a.join(' · ')),...x.events.map(a=>a.join(' · '))];
     lines.forEach(s=>put(d,'div',s));action(d,'下載成長故事',()=>download(x.term,[x.term,x.city,x.date,...lines].join('\n')));

@@ -310,12 +310,13 @@ function campusDesk(student=false,initial=''){
     if(data.flag)tabs.splice(2,0,['班旗票選',flagPoll]);
     if(data.service)tabs.splice(1,0,['自主求助',services]);
     if(data.challenge)tabs.splice(2,0,['每週挑戰',challenge]);
+    const home=tabs[0][0];
     if(data.hub&&typeof renderClassHub==='function'){
       const go=k=>{active=k;draw();box.scrollTop=0};
       const names=[...(data.teacher?['管理中心']:[]),'班級議會','自治專案','成長故事'];
       tabs.unshift(...names.map(name=>[name,()=>renderClassHub({name,data,body,box,run,go,node,button})]));
     }
-    if(!tabs.some(t=>t[0]===active))active=data.teacher&&data.service?'摘要':tabs[0][0];
+    if(!tabs.some(t=>t[0]===active))active=data.teacher&&data.service?'摘要':home;
     for(const [label,show] of tabs){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
       if(label===active)show();

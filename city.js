@@ -477,7 +477,8 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
   function poster(w){
     const c=document.createElement('canvas');c.width=1600;c.height=1800;
     const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#102847';g.fillRect(0,0,1600,1800);
-    g.textAlign='center';g.fillStyle='#ffe7a9';g.font='bold 66px sans-serif';g.fillText(w.title+' · 我們的天空之城',800,103,1480);
+    g.textAlign='center';g.fillStyle='#ffe7a9';g.font='bold 66px sans-serif';g.fillText(w.title+' · '+(w.profile?.['城市名稱']||'我們的天空之城'),800,88,1480);
+    g.font='30px sans-serif';g.fillText(w.profile?.['班級宣言']||'',800,132,1420);
     g.drawImage(cityLandscape(w),0,150,1600,825);
     const n=w.avatars.length,rows=Math.max(1,Math.ceil(n/15));
     w.avatars.forEach((look,i)=>avatar(g,look,800+(i%15-(Math.min(15,n-15*Math.floor(i/15))-1)/2)*100,985+(1+Math.floor(i/15))*370/rows,Math.min(4.5,10/rows),i%15<8?1:-1));
