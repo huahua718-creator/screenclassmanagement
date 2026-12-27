@@ -16,7 +16,7 @@
 .demoActions button:hover,.cityTabs button:hover{filter:brightness(.92)}
 .demoActions .tourSkip{background:transparent;border:0;color:#47657a;padding-inline:4px}
 .demoQR{display:flex;gap:12px;align-items:center;color:#134369;font-weight:bold;text-decoration:none}
-.demoQR img{width:106px;border-radius:10px;image-rendering:pixelated}
+.demoQR img{width:123px;border-radius:10px;image-rendering:pixelated}
 .demoQR small{display:block;margin-top:6px;color:#416485}
 .showcase .home-tools{gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1.32fr 1fr 1fr}
 .showcase .home-tools button{gap:6px;font-size:clamp(18px,1.6vw,34px);padding:10px}
@@ -58,7 +58,7 @@
  .screen-layout .header-title{font-size:19px}
  .demoQR{flex-direction:column;gap:2px;white-space:nowrap}
  .demoQR small{margin:0}
- .demoQR img{width:86px}
+ .demoQR img{width:82px}
 }
 @media(max-width:850px){
  .screen-layout{height:100dvh}
@@ -87,7 +87,7 @@
  .demoActions{gap:6px}
  .demoActions button{font-size:14px;padding:10px 7px}
  .demoIntro .demoQR{flex-direction:row;gap:6px;font-size:14px}
- .demoIntro .demoQR img{width:74px}
+ .demoIntro .demoQR img{width:82px}
  .demoIntro .demoQR small{display:inline;margin-left:6px}
  .showcase .day-clock{padding:10px 5%}
  .showcase .day-heading{margin:10px 5% 0}
