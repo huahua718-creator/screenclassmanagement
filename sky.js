@@ -1061,7 +1061,7 @@ function createSkyCampus(){
     if(!progress.childElementCount)progress.textContent='今天沒有收件項目';
   }
   function tick(state,current,next,time,failed){
-    if(!state.sky||!state.campus||failed||state.routine.errors.length||skyClassTime(current)){hide();oldSlot=null;return}
+    if(!state.sky||!state.campus||failed||state.routine.errors.length||(!window.inV4Trial&&skyClassTime(current))){hide();oldSlot=null;return}
     const slot=state.today+'-'+(current?.start??next?.start??'end');
     if(slot!==oldSlot){simple=false;oldSlot=slot}
     el('skyReturn').hidden=false;

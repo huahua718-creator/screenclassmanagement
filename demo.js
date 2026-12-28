@@ -1,35 +1,3 @@
-// Only the public screen uses fixtures. Named trials use the existing GAS service.
-const sampleNames = '林昀希 陳奕辰 李晴 方柏宇 許安琪 張可恩 曾晨曦 鄧子翔 黃予柔 江品樂 洪樂恩 林晏婷 周語禾 徐佑安 劉星宇 王小夏 吳若晴 江子涵 梁以辰 柯安安 徐樂恆 張禾 許辰宇 吳語彤 高小滿 陳品言 鄭雨潔 王一晨 陳子墨 李宥希'.split(' ');
-const sampleLooks = sampleNames.map((_,i)=>[i%4,i%6,(i+Math.floor(i/4))%4,(i*5+1)%6,i%5]);
-const sampleTasks = [
-  {type:'作業',range:'數學習作第 32、33 頁'},
-  {type:'考試',range:'英文第 3 課單字小考'},
-  {type:'提醒事項',range:'午休前交校外教學回條'},
-  {type:'作業',range:'自然實驗觀察紀錄'}
-];
-const sampleMissing = {'數學習作第 32、33 頁':['04','12','23'],'自然實驗觀察紀錄':['08','16']};
-function demoBoards(action){
-  const now=new Date(), end=6-now.getDay();
-  function entry(offset,type,range){
-    const day=new Date(now);
-    day.setDate(day.getDate()+offset);
-    return {date:formatDate(day),type,range};
-  }
-  switch(action){
-    case 'getClassTitle':return '七年三班';
-    case 'getTodayTasks':return sampleTasks;
-    case 'getUnsettledMissingItems':return sampleMissing;
-    case 'getRecentAssignments':return Object.keys(sampleMissing);
-    case 'getThisWeekReminders':return [
-      entry(Math.min(end,1),'提醒事項','帶跳繩和運動服'),
-      entry(end,'作業','上傳閱讀心得')];
-    case 'getNextWeekReminders':return [
-      entry(end+2,'考試','數學一元一次方程式'),
-      entry(end+4,'提醒事項','圖書館還書日'),
-      entry(end+6,'作業','繳交分組海報')];
-  }
-}
-
 function demoLottery(){
   lotteryStudentsPool=sampleNames.map((name,i)=>{
     const id=String(i+1).padStart(2,'0');
@@ -65,9 +33,6 @@ function setupScreen(){
   home.querySelector('[onclick="openSeating()"]').insertAdjacentHTML('beforeend','<small>七年三班 · 30 人</small>');
   document.querySelector('#missingDashboardOverlay h2').textContent='缺交看板 · 展示模式';
   document.querySelector('#missingDashboardOverlay .overlay-header + div').hidden=true;
-  document.querySelector('#tenantSwitchModal h3').textContent='開始 7 天試用';
-  document.querySelector('#tenantSwitchModal p').textContent='取一個不容易重複的名稱，開始使用獨立試用班。相同名稱會進入同一班，請勿輸入真實學生資料。';
-  document.querySelector('#tenantSwitchModal .btn-primary').textContent='開始試用';
   document.getElementById('tourStart').onclick=()=>demoTour(0);
   if(!localStorage.getItem('v4-tour-seen')){
     document.getElementById('tourStart').insertAdjacentHTML('afterend','<button class="tourSkip" onclick="dismissInvite()">略過</button>');
@@ -91,15 +56,15 @@ function samplePanel(title){
   panel.scrollTop=0;
   return body;
 }
-function seatView(body){
+function seatView(body,names=sampleNames,looks=sampleLooks,ids=[]){
   body.insertAdjacentHTML('beforeend','<p>範例姓名，非真實學生</p><div class="sampleBoard">講　台</div><div class="sampleGrid"></div>');
   const grid=body.querySelector('.sampleGrid');
-  sampleNames.forEach((name,i)=>{
+  names.forEach((name,i)=>{
     const cell=document.createElement('div');
     const face=document.createElement('canvas');
     face.width=48;face.height=68;
-    SkyCampus.avatar(face.getContext('2d'),sampleLooks[i],24,65,2,1);
-    cell.append(face,String(i+1).padStart(2,'0')+' '+name);
+    SkyCampus.avatar(face.getContext('2d'),looks[i],24,65,2,1);
+    cell.append(face,(ids[i]||String(i+1).padStart(2,'0'))+' '+name);
     grid.append(cell);
   });
 }

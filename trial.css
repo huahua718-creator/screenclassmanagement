@@ -1,0 +1,31 @@
+.trialBar{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:6px;background:#e6f4f3;color:#15515b;flex:none}
+.trialBar button,.trialEntry,.trialDialog button,.resumeTrial{background:#076d64;color:white;border-radius:10px;font-size:15px;padding:9px 13px}
+.trialBar #trialStatus,.trialBar #trialExit{color:#174968;background:transparent}
+.trialEntry{border:1px solid #81e4ce}
+.resumeTrial{display:block;text-align:center;margin:10px auto}
+.v4Trial #btnClassCodeBadge,.v4Trial #teacherScreen [onclick="openClassCodeModal()"],.v4Trial #systemSettingsModal .modal-box>div:first-of-type{display:none!important}
+.trialDialog{margin:auto;border:0;width:min(96vw,600px);max-height:93dvh;overflow:auto;background:#f6fafc;color:#152d4b;border-radius:18px}
+.trialDialog::backdrop{background:#081b36b8}
+.trialDialog>div:first-child{position:sticky;top:0;background:#142e4a;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;color:white;z-index:1}
+.trialDialog section{padding:16px;line-height:1.55}
+.trialDialog p{margin-bottom:10px}
+.trialLinks{display:flex;justify-content:space-around;gap:8px;margin-bottom:12px}
+.trialLinks a{display:grid;gap:5px;text-align:center;font-weight:bold;color:#05645d;max-width:48%}
+.trialLinks img{width:100%;image-rendering:pixelated;border-radius:8px}
+.trialDialog details{padding:12px;background:#ffedc4;border-radius:12px;margin-bottom:10px;cursor:pointer}
+.trialDialog pre{line-height:1.7;font:18px/1.8 monospace}
+.trialDialog form{display:grid;gap:10px}
+.trialDialog input,.trialDialog select{width:100%;min-width:0;padding:12px;border:1px solid #8dadbe;border-radius:8px;font-size:16px}
+.trialDialog .sampleGrid>div{cursor:pointer;font-size:14px}
+.trialDialog .sampleGrid .selected{outline:3px solid #138273;background:#cff2ee}
+.trialDialog:has(.sampleGrid){width:min(96vw,940px)}
+@media(max-width:760px){
+ .trialBar{gap:4px}
+ .trialBar button{font-size:13px;padding:8px}
+ .trialDialog .sampleGrid{grid-template-columns:repeat(5,1fr)}
+ .trialDialog .sampleGrid>div{font-size:12px}
+ .trialDialog section{padding:10px}
+ .v4Trial #teacherScreen{min-height:0;overflow:auto}
+}
+
+@media(max-width:600px){.v4Trial>header{justify-content:center;padding:10px}.v4Trial #todayDateStr{display:none}.v4Trial #pageTitle{font-size:18px;text-align:center;overflow-wrap:anywhere}}

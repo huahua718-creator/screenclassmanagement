@@ -351,7 +351,7 @@ function campusDesk(student=false,initial=''){
       if(!result.hub&&data?.hub)result.hub=data.hub;
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);
-      status.textContent=data.role+'　'+(op==='read'?'已更新':'已同步至試算表');
+      status.textContent=data.role+'　'+(op==='read'?'已更新':window.inV4Trial?'試用班已同步':'已同步至試算表');
       if(op==='passTask')active='自主求助';
       draw();if(op==='v4')box.scrollTop=0;
     }catch(e){status.textContent=e.message;if(!data)auth={}}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 
-const source = readFileSync(new URL('../demo.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../sample-class.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const gate = html.slice(html.indexOf('function publicDisplay()'),html.indexOf('function updateSystemModeUI()'));
 

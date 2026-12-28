@@ -2,6 +2,9 @@
   "functions": {
     "api/gemini-handwriting.mjs": {
       "maxDuration": 55
+    },
+    "api/trial.mjs": {
+      "includeFiles": "{Code.gs,sample-class.js}"
     }
   },
   "headers": [

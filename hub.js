@@ -36,7 +36,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
       const sheet=edit.name;
       action(root,'‹ 返回管理中心',()=>{h.editor=null;go(name)});
       put(root,'strong',sheet==='Students'?'學生名冊':sheet);
-      put(root,'small','一次儲存一列。變更會同步到班級試算表。');
+      put(root,'small',window.inV4Trial?'一次儲存一列。變更同步到本試用班。':'一次儲存一列。變更會同步到班級試算表。');
       rows.forEach((r,i)=>{
         const fresh=add&&i===rows.length-1;
         const title=fresh?'＋ 新增一列':r.slice(0,2).join('  ·  ')||'第 '+(i+1)+' 列';

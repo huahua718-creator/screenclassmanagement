@@ -72,7 +72,7 @@ function openWorkDesk(target=''){
   }
   async function run(action,payload={}){
     if(busy)return;
-    busy=true;msg.textContent='正在同步試算表…';
+    busy=true;msg.textContent='正在同步…';
     q('section').inert=q('form').inert=true;
     try{
       const r=await callGAS(action,{...payload,pass});
@@ -99,7 +99,7 @@ function openWorkDesk(target=''){
       mode.replaceChildren(...[...collect?normal:[],...makeup?late:[]].map(x=>new Option(x,x)));
       if(target&&makeup)mode.value='已補交';
       if(r.saved)changed=true;
-      msg.textContent=r.saved?'已同步 '+r.saved+' 筆至試算表':!collect&&!makeup?'請回首頁操作已授權的班務。':
+      msg.textContent=r.saved?'已同步 '+r.saved+(window.inV4Trial?' 筆至試用班':' 筆至試算表'):!collect&&!makeup?'請回首頁操作已授權的班務。':
         !r.id?'目前沒有開放收件的作業。':'先選狀態，再點座號。虛線表示尚未儲存。';
       draw();
     }catch(e){

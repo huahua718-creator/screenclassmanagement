@@ -1107,7 +1107,11 @@
 <script defer src="city.js"></script>
 <script defer src="sky.js"></script>
 <link rel="stylesheet" href="demo.css">
+<script defer src="sample-class.js"></script>
 <script defer src="demo.js"></script>
+<script defer src="trial-qr.js"></script>
+<script defer src="trial.js"></script>
+<link rel="stylesheet" href="trial.css">
 </head>
 <body>
   <div id="familyWait" hidden role="status">正在載入家長聯絡簿…</div>
@@ -1162,7 +1166,7 @@
             <div class="drag-menu-item demo-only" data-action="switchDemoTenant" style="display:none;" onclick="promptSwitchDemoTenant()">
               <span class="item-icon">✏️</span>
               <div class="item-text-group">
-                <span class="item-title">切換試用名稱</span>
+                <span class="item-title">建立 V4 試用班</span>
                 <span class="item-desc">目前試用：<span id="demoTenantDisplayInMenu" style="font-weight:bold; color:#f59e0b;">demo</span></span>
               </div>
             </div>
@@ -1361,7 +1365,7 @@
         <p>建立個人專屬試算表與部署 GAS，永久保存無使用期限</p>
       </div>
       <div class="mobile-btn-card demo-only" style="border-top: 5px solid #0ea5e9; display:none;" onclick="promptSwitchDemoTenant()">
-        <h3>✏️ 切換試用班級代號 (7天試用)</h3>
+        <h3>✏️ 建立 V4 試用班 (7天試用)</h3>
         <p>目前試用名稱：<strong id="teacherTenantDisplay" style="color:#0284c7;">demo</strong>（點擊更換）</p>
       </div>
       <div class="mobile-btn-card" style="border-top: 5px solid #10b981;" onclick="openSeating()">
@@ -2175,11 +2179,13 @@
     // 🌟 Demo 試用模式 vs 正式自訂 GAS 模式切換管理
     // =========================================================================
     function isDemoMode() {
+      if(window.inV4Trial)return true;
       const gasUrl = localStorage.getItem('GAS_WEB_APP_URL') || DEFAULT_GAS_URL;
       return !gasUrl || gasUrl.trim() === DEFAULT_GAS_URL.trim();
     }
 
     function getDemoTenantId() {
+      if(window.inV4Trial)return 'V4 試用班';
       const currentParams = new URLSearchParams(window.location.search);
       const paramTenant = currentParams.get('tenant') || currentParams.get('tenantId');
       if (paramTenant) {
@@ -2197,6 +2203,7 @@
     }
 
     function getStorageKey(key) {
+      if(window.inV4Trial)return 'trial:'+trialId+':'+key;
       if (isDemoMode()) {
         const tenant = getDemoTenantId();
         return `DEMO_${tenant}_${key}`;
@@ -2280,7 +2287,7 @@
 
     function promptSwitchDemoTenant() {
       const input = document.getElementById('demoTenantInput');
-      if (input) input.value = publicDisplay() ? '' : getDemoTenantId();
+      if (input) input.value = '';
       const modal = document.getElementById('tenantSwitchModal');
       if (modal) modal.style.display = 'flex';
     }
@@ -2290,22 +2297,7 @@
       if (modal) modal.style.display = 'none';
     }
 
-    function saveDemoTenant() {
-      const val = document.getElementById('demoTenantInput').value.trim();
-      if (!val) {
-        alert("請輸入試用班級或教師名稱！");
-        return;
-      }
-      if(publicDisplay() && val==='demo') return alert('請另取試用名稱，demo 是公共展示班。');
-      const next = new URL(location.href);
-      next.searchParams.delete('tenant');
-      next.searchParams.delete('tenantId');
-      history.replaceState({},'',next);
-      setDemoTenantId(val);
-      alert(`已切換至試用班級：【${val}】！系統即將重新載入。`);
-      closeTenantSwitchModal();
-      location.reload();
-    }
+    function saveDemoTenant() { return startTrial(); }
 
     const boardClients=new Map();
     async function currentBoards() {
@@ -2332,6 +2324,7 @@
       return sendClassRequest(action,payload);
     }
     async function sendClassRequest(action, payload = {}) {
+      if(trialMode)return trialRequest(action,payload);
       if (publicDisplay()) {
         const result = demoBoards(action);
         if (result !== undefined) return result;
@@ -2365,7 +2358,7 @@
       updateSystemModeUI(); // 🟢 優先處理 GAS 網址自動匯入與寫入
       updateClassCodeUI();  // 🟢 更新 6 碼班級代碼徽章與狀態
       updateEventCountdownUI(); // 🟢 更新大屏頂部倒數日顯示
-      if (!publicDisplay()) pingGAS();
+      if (!trialMode && !publicDisplay()) pingGAS();
       initDates();
 
       // 🟢 檢查是否有指定 page 參數（如 ?page=seating）
@@ -2375,6 +2368,7 @@
       }
       const validRoles = ['screen', 'teacher', 'parent'];
       const currentRole = userRole.toLowerCase().trim();
+      if(isDemoMode())prepareTrial();
 
       if (!validRoles.includes(currentRole)) {
         alert("⚠️ 網址參數無效，已自動重定向至家長查詢頁面。");
@@ -2403,6 +2397,7 @@
 
     // 🟢 網址自動讀取、解析、匯入與清理邏輯 (支援 6 碼代碼自動向中央名錄換取 GAS 網址)
     async function initGasUrl() {
+      if(trialMode)return;
       const currentParams = new URLSearchParams(window.location.search);
       const paramCode = (currentParams.get('code') || currentParams.get('classCode') || '').trim();
       const paramGasUrl = currentParams.get('gasUrl') || currentParams.get('gas');
@@ -2518,6 +2513,7 @@
     // 🔑 班級 6 碼代碼視窗互動管理
     // =========================================================================
     function openClassCodeModal() {
+      if(trialMode)return trialPair();
       const modal = document.getElementById('classCodeModal');
       if (modal) modal.style.display = 'flex';
       const existingCode = localStorage.getItem('CLASS_CODE') || '';
@@ -2633,7 +2629,7 @@
       const currentCode = localStorage.getItem('CLASS_CODE') || '';
       const badgeBtn = document.getElementById('btnClassCodeBadge');
       if (badgeBtn) {
-        if (currentCode) {
+        if (currentCode&&!trialMode) {
           badgeBtn.innerHTML = `🔑 班級：<span style="font-family:monospace; letter-spacing:1px; color:#38bdf8;">${currentCode}</span>`;
           badgeBtn.style.background = '#0369a1';
         } else {
@@ -2644,7 +2640,7 @@
 
       const settingDisplay = document.getElementById('settingClassCodeDisplay');
       if (settingDisplay) {
-        if (currentCode) {
+        if (currentCode&&!trialMode) {
           settingDisplay.innerHTML = `
             <div style="display:flex; align-items:center; justify-content:space-between;">
               <span style="letter-spacing:4px; font-weight:900;">${currentCode}</span>
@@ -2696,6 +2692,7 @@
 
     // 🟢 產生三大端點的專屬連結 (有 6 碼代碼時產生極簡短網址，查詢一次終身直連)
     function generateShareLinks() {
+      if(trialMode)return {teacherLink:trialLink('teacher'),screenLink:trialLink('screen'),parentLink:trialLink('parent')};
       const currentOrigin = window.location.origin; // 例如 https://your-app.vercel.app
       const currentCode = localStorage.getItem('CLASS_CODE');
 
@@ -3126,7 +3123,7 @@ function initTeacherSchedule() {
 }
 
 function initPlanner() {
-  if (isDemoMode()) return;
+  if (isDemoMode()&&!trialMode) return;
   const el = id=>document.getElementById(id);
   const panel=el('planPanel'), content=el('planContent'), confirmBox=el('planConfirm');
   const schedule=el('scheduleCard'), duty=el('dutyCard');
@@ -3278,7 +3275,7 @@ function initPlanner() {
     routine?.locked(true);
     el('planRefresh').disabled=true;
     content.inert=true;
-    el('planStatus').textContent=change?'正在寫入試算表…':'讀取中…';
+    el('planStatus').textContent=change?'正在同步…':'讀取中…';
     try{
       const work=change?.action==='changeRoutine';
       const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
@@ -3288,8 +3285,8 @@ function initPlanner() {
       el('workDesk').classList.toggle('campus-entry',!!r.campus);
       el('campusBar').hidden=el('myCampus').hidden=!r.campus;
       el('workDesk').dataset.individual=String(!!r.individualOfficers);
-      routine?.update(r,work?'已同步至試算表':'');
-      render(change&&!work?change.kind+'已同步至試算表':'');
+      routine?.update(r,work?(trialMode?'試用班已同步':'已同步至試算表'):'');
+      render(change&&!work?change.kind+(trialMode?'已同步至試用班':'已同步至試算表'):'');
     }catch(e){
       routine?.error(e.message);
       state=null;
@@ -3728,7 +3725,7 @@ async function openReminders() {
   const dates = getWeekDateRanges();
   
   const thisWeekTitleElem = document.getElementById('thisWeekTitle');
-  if(publicDisplay()) thisWeekTitleElem.textContent='📅 本週提醒事項（含今天）';
+  if(publicDisplay()||trialMode) thisWeekTitleElem.textContent='📅 本週提醒事項（含今天）';
       else if (thisWeekTitleElem) {
     thisWeekTitleElem.innerText = `📅 本周提醒事項 (${dates.tomorrowStr} ~ ${dates.thisSaturdayStr})`;
   }
@@ -3911,7 +3908,7 @@ async function openReminders() {
         for(const no of grouped[itemTitle]){
           const btn=document.createElement('button');
           btn.className='student-btn';
-          const managed=itemTitle.startsWith('【收件】')&&!isDemoMode();
+          const managed=itemTitle.startsWith('【收件】')&&(!isDemoMode()||trialMode);
           btn.textContent=no+(managed?' 號 (補交)':' 號 (銷案)');
           if(publicDisplay()){
             btn.textContent=no+' 號 · '+sampleNames[Number(no)-1];
@@ -4256,7 +4253,7 @@ async function setupParentView() {
       document.getElementById('loginCard').style.display = 'none';
       document.getElementById('studentDashboard').style.display = 'block';
       document.getElementById('welcomeMsg').innerText = `👤 ${res.studentNo}號 ${res.studentName}`;
-      document.getElementById('studentCampus').hidden=isDemoMode();
+      document.getElementById('studentCampus').hidden=isDemoMode()&&!trialMode;
       loadStudentMissingItems(res.studentNo);
     } else {
       alert(res.message);
@@ -4382,6 +4379,7 @@ async function updateDynamicTitles(role) {
 }
     // 切換至座位表
 function openSeating() {
+      if(trialMode)return trialSeats();
       if(publicDisplay()) return demoSeats();
   const currentOrigin = window.location.origin;
   const gasParam = GAS_WEB_APP_URL ? `&gasUrl=${encodeURIComponent(GAS_WEB_APP_URL)}` : '';
@@ -4726,7 +4724,7 @@ function closeLotteryTool() {
 let lotteryLoading = false;
 async function loadLotteryStudents() {
   if (lotteryLoading || isSlotSpinning) return;
-  if (isDemoMode()) return loadDemoLotteryStudents();
+  if (isDemoMode()&&!trialMode) return loadDemoLotteryStudents();
 
   // 正式班以當前試算表為準，僅用相符的座位資料補充位置。
   lotteryLoading = true;
@@ -4756,7 +4754,7 @@ async function loadLotteryStudents() {
     }
     const seats = new Map();
     try {
-      const state = JSON.parse(localStorage.getItem('SEATING_LAYOUT_STATE'));
+      const state = trialMode?null:JSON.parse(localStorage.getItem('SEATING_LAYOUT_STATE'));
       if (state?.className === roster.className) {
         state.grid.forEach((row,r) => row.forEach((cell,c) => {
           if (cell?.student && !cell.isAisle) {
