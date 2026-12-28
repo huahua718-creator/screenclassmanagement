@@ -137,7 +137,11 @@ function skyAssign(world,offset){
   const rest=people.filter(p=>!assigned.has(p.index));
   for(const place of available)Object.assign(place,rest.shift());
   if(built.length){
-    const visitors=places.filter(p=>p.kind!=='ball');
+    // Reserve one rotating plaza role during festival season so the landing
+    // never interrupts an indoor visit, even with all buildings at capacity.
+    const host=world.town?.levels?.[5];
+    const plaza=host?.visible&&host.tier&&places.length>1?places[0]:null;
+    const visitors=places.filter(p=>p.kind!=='ball'&&p!==plaza);
     visitors.push(...visitors.splice(0,offset%visitors.length));
     const limit=Math.ceil(visitors.length/built.length);
     for(const p of visitors){
@@ -191,6 +195,13 @@ function skyTrip(p,t,n){
   return {...actor,x:x+(x2-x)*f,y:y+(y2-y)*f,kind:'walk',
     face:(x2>=x?1:-1)*(u<6?1:-1),step:Math.round(3*Math.sin(18*t)),
     size:home.size*(1-.45*k),alpha:Math.min(1,(1-k)*10)};
+}
+// Launch on a gust, flare the canopy, then ease into a feet-first landing.
+function skyFlight(t){
+  const u=Math.min(8,Math.max(0,t));
+  const height=u<2?Math.sin(u*Math.PI/4):Math.cos((u-2)*Math.PI/12)**2;
+  const open=Math.min(1,Math.max(0,(u-1.35)/.62),Math.max(0,(7.98-u)/.55));
+  return {height:u===8?0:height,open,drift:height*(48+92*Math.sin(u*1.14))};
 }
 function citySky(day,date,time){
   const hour=Number(time.slice(0,2));
@@ -285,7 +296,7 @@ function createSkyCampus(){
   }
   const pet={x:1150,y:787,t:0,until:0};
   function celebrate(title){
-    pet.until=animTime+10;pet.title=title;
+    pet.until=animTime+10;pet.title=title;pilot=null;
   }
   let focus=null,cast=[],festival=null;
   const scene=el('skyScene'),panel=el('skyDialog');
@@ -311,15 +322,87 @@ function createSkyCampus(){
       }
     }
   }
-  function umbrella(x,y,i){
-    ctx.save();ctx.translate(x,y);ctx.fillStyle='#182547';ctx.fillRect(16,-103,4,64);
-    for(let j=-5;j<=5;j++){
-      const h=Math.round(Math.sqrt(1-(j/6)**2)*30);
-      ctx.fillStyle='#132749';ctx.fillRect(j*10-6,-103-h,13,h+5);
-      ctx.fillStyle=j%3===0?'#fff6cf':['#fd846c','#4edec8','#ffd866','#ad9cf8'][i%4];
-      ctx.fillRect(j*10-4,-101-h,10,h+1);
+  function umbrella(a){
+    const {x,y,size,face,index}=a;
+    ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size*face,size);
+    const r=pixel(ctx),[base,shade]=[['#ff8c78','#c54468'],['#3ad6c2','#137e9b'],['#ffcf56','#df7736'],['#a897ff','#7651c6']][index%4];
+    // A rigid shaft and a crook meet the front hand, not the backpack.
+    r(14,-78,3,50,ink);r(15,-73,1,43,'#c4edfb');
+    r(14,-28,6,3,ink);r(18,-31,2,4,ink);
+    r(13,-33,5,4,'#ffdbb6');
+    r(3,-86,3,5,ink);
+    for(let j=-13;j<=13;j++){
+      const h=Math.round(Math.sqrt(1-(j/14)**2)*13);
+      const u=4+j*2,top=-69-h,hem=Math.abs(j)%6===3?0:2;
+      r(u-1,top-1,4,h+hem+2,ink);
+      r(u,top,2,h+hem,Math.abs(j)<4?base:Math.abs(j)<10?'#fff3cc':shade);
+      r(u,top,2,2,Math.abs(j)<7?'#fff6e3':base);
+      r(u,-71,2,hem+2,shade);
+    }
+    r(-7,-79,6,2,'#fff');r(-12,-76,4,2,'#fff');
+    ctx.restore();
+  }
+  function puddle(a){
+    const u=(animTime*1.8+a.index)%1,r=pixel(ctx);
+    r(a.x-20,a.y-1,42,4,'#8bdbed99');r(a.x-10,a.y+3,26,2,'#e1ffff');
+    for(const s of [-1,1]){
+      const dx=s*(9+22*u);
+      r(a.x+dx,a.y-3-56*u*(1-u),4,4,'#dcfcff');
+      r(a.x+dx*1.3,a.y-3-30*u*(1-u),3,3,'#76caff');
+    }
+  }
+  let pilot=null,turn=0;
+  function fly(t){
+    const u=t-pet.until+10;
+    if(u<0||u>9.5||!civicActive(world,5))return;
+    if(pilot===null){
+      // Keep an existing pupil in the scene. Do not duplicate a visitor or interrupt a game.
+      const options=actors.filter(p=>p.kind==='walk'&&p.x>290&&p.x<1250&&p.y>530&&
+        !skyTrip(p,t,actors.length).phase&&!skyTrip(p,t+8-u,actors.length).phase);
+      pilot=options.length?options[turn++%options.length].index:-1;
+    }
+    const a=cast.find(x=>x.index===pilot);
+    if(!a)return;
+    const p=actors.find(x=>x.index===pilot);
+    if(u>=8){
+      if(!a.phase)a.gesture='揮手';
+      return;
+    }
+    const ground=skyPose(p,t,actors.length),motion=skyFlight(u);
+    const lift=motion.height*Math.min(390,ground.y-240);
+    const x=ground.x+motion.drift,y=ground.y-lift;
+    Object.assign(a,ground,{phase:null,alpha:1,air:true,x,y:ground.y});
+    const size=ground.size*(1-motion.height*.19);
+    a.flight={x,y,size,open:motion.open,alt:motion.height};
+    a.step=motion.open?1:0;a.gesture=motion.open?'滑降':'歡呼';
+    for(const friend of cast)if(friend!==a&&!friend.phase&&!friend.bench&&friend.kind!=='ball'&&Math.abs(friend.x-ground.x)<205){
+      friend.face=friend.x<ground.x?1:-1;friend.gesture='揮手';
+    }
+  }
+  function drawPilot(a){
+    const {x,y,size,open,alt}=a.flight;
+    ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size,size);
+    const r=pixel(ctx);
+    if(open>0){
+      const half=Math.round(45*open),base=-54-Math.round(31*open);
+      for(const side of [-1,1])for(const dx of [.46,1]){
+        const sx=side*18,ex=side*half*dx;
+        for(let j=0;j<=base*-1-49;j++){
+          const px=sx+(ex-sx)*j/(-base-49);
+          r(px,-49-j,2,2,'#223352');r(px,-49-j,1,1,'#fff6cf');
+        }
+      }
+      for(let j=-half;j<=half;j+=2){
+        const f=Math.abs(j)/Math.max(half,1),h=Math.round(open*(8+23*Math.sqrt(1-f*f)));
+        const color=f<.22?'#ffbd44':f<.48?'#fff3ce':f<.8?'#ee556d':'#1db9c1';
+        r(j-1,base-h-2,4,h+4,ink);r(j,base-h,2,h+1,color);
+        r(j,base-h,2,3,'#fff5cd');r(j,base-4,2,4,'#984276');
+      }
+    }else if(alt>.02){
+      for(let j=0;j<8;j++)r(14*Math.sin(j+animTime*7),j*5,3,4,j%2?'#fff49c':'#87ecff');
     }
     ctx.restore();
+    avatar(ctx,a.look,x,y,size*2,1,a);
   }
   function pixel(g){
     return (x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
@@ -581,9 +664,18 @@ function createSkyCampus(){
       }
     }
     const ball=skyBall(players,animTime);
+    fly(animTime);
     for(const a of cast.filter(a=>a.phase!=='inside').sort((a,b)=>a.y-b.y)){
       ctx.globalAlpha=a.alpha??1;
       const {x,y,size,look,face,kind}=a;
+      if(a.air){
+        const k=1-a.flight.alt*.65;
+        ctx.fillStyle='#18274955';ctx.beginPath();ctx.ellipse(x,y,12*size*k,4*size*k,0,0,7);ctx.fill();
+        continue;
+      }
+      const wet=climate.weather==='雨天'&&!a.phase&&kind==='walk'&&!a.bench;
+      if(wet&&Math.abs(a.step)>=2)puddle(a);
+      if(wet&&!a.gesture)a.gesture='撐傘';
       ctx.fillStyle='#34274a46';ctx.beginPath();ctx.ellipse(x+3,y,12*size,3*size,0,0,7);ctx.fill();
       if(kind==='read'&&!a.bench){
         ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size,size);
@@ -595,7 +687,7 @@ function createSkyCampus(){
         ctx.restore();
       }
       avatar(ctx,look,x,y,size*2,face,a);
-      if(climate.weather==='雨天'&&!a.phase&&kind!=='ball'&&!a.bench)umbrella(x,y+94-size*58,a.index);
+      if(a.gesture==='撐傘')umbrella(a);
       if(climate.weather==='雪天'&&!a.phase){ctx.fillStyle=a.index%2?'#cf4255':'#087976';ctx.fillRect(x-size*10,y-size*35,size*20,7);ctx.fillRect(x+size*5,y-size*35,7,22)}
       if((kind==='talk'||kind==='sit')&&a.beat===0&&face===1){
         ctx.save();ctx.translate(Math.round(x),Math.round(y-size*65));ctx.scale(2,2);
@@ -624,6 +716,7 @@ function createSkyCampus(){
     if(prizes.includes('彩旗'))for(let j=0;j<12;j++)r(470+j*40,54+Math.sin(j/4)*35,24,25,j%2?'#ffeb61':'#f37a6a');
     if(prizes.includes('紀念碑')){r(859,839,52,14,ink);r(868,789,34,50,'#d29042');r(873,793,24,38,'#ffdf81')}
     if(prizes.includes('藏書'))for(let j=0;j<6;j++)r(1092+j*9,747,8,31,j%2?'#2080ab':'#ffa848');
+    const flying=cast.find(a=>a.air);if(flying)drawPilot(flying);
     atmosphere(animTime);
     for(let i=0;i<34;i++){
       const t=animTime*(.5+(i%4)*.12)+i*9;
@@ -674,7 +767,7 @@ function createSkyCampus(){
   }
   el('skyMore').onclick=()=>dialog('工具箱',[
     ...(world?.town?.flag?[['班旗票選',()=>campusDesk(true,'班旗票選')]]:[]),
-    ...(civicActive(world,5)?[['重播流星慶典',()=>celebrate(world.city?.events.find(e=>e[3]==='任務')?.[1]||'全班一起加油')]]:[]),
+    ...(civicActive(world,5)?[['重播流星慶典與滑降',()=>celebrate(world.city?.events.find(e=>e[3]==='任務')?.[1]||'全班一起加油')]]:[]),
     ...(world?.town?[['班級提案與投票',()=>campusDesk(true,'班級提案')]]:[]),
     ['倒數計時',openCountdownTool],['碼表',openStopwatchTool],['課堂抽籤',openLotteryTool],
     ['座位表',openSeating],['班級提醒',openReminders],['今日作息',click('livePeriod')],
@@ -823,7 +916,7 @@ function createSkyCampus(){
     }
     const built=world.buildings.filter(b=>b.date).map(b=>b.id);
     world.social=!!state.campus.cityDay?.social;
-    const key=JSON.stringify([world.social,civicActive(world,3),civicActive(world,4),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
+    const key=JSON.stringify([world.social,civicActive(world,3),civicActive(world,4),civicActive(world,5),world.avatars,world.preferences,built,world.buildings.map(b=>b.level),oldSlot]);
     if(key!==shown){
       const n=world.avatars.length,offset=Number(oldSlot.split('-').at(-1))||0;
       actors=skyAssign(world,Math.floor(offset/10));

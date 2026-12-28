@@ -1,11 +1,17 @@
-// After a successful timetable sync, report at most once per device/class/day.
+// After a successful timetable sync, report once per device/class every five minutes.
 async function reportPlatformActivity(){
   const code=localStorage.getItem('CLASS_CODE')||'';
   if(!/^[A-Z0-9]{6}$/.test(code)||userRole!=='screen')return;
-  const stamp=new Date(Date.now()+28800000).toISOString().slice(0,10);
+  const stamp=String(Math.floor(Date.now()/300000));
   const key='activity:'+code;
   if(localStorage.getItem(key)===stamp)return;
-  const version=await callGAS('classVersion').then(v=>v?.version).catch(()=>null);
+  const cache='platformVersion:'+code;
+  let last;try{last=JSON.parse(localStorage.getItem(cache))}catch{}
+  let version=last?.version;
+  if(!version||Date.now()-last.at>3600000){
+    version=await callGAS('classVersion').then(v=>v?.version).catch(()=>null);
+    if(version)localStorage.setItem(cache,JSON.stringify({version,at:Date.now()}));
+  }
   const r=await fetch('/api/platform',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({action:'activity',code,version:typeof version==='string'?version:'unknown'}),referrerPolicy:'no-referrer'});
   if(r.ok)localStorage.setItem(key,stamp);

@@ -175,8 +175,15 @@ function civicArt(g,id,x,y,tier,t,scale=1,flag){
     for(const side of [-1,1])box(side*19-2,-12+side*3*Math.sin(t*5),5,4,light);
   }else{
     for(let i=0;i<3;i++){
-      for(let j=0;j<17;j++)r(-18+i*15-j,-30+i*9+j*.6,3,2,color);
-      sparkle(-18+i*15,-30+i*9,gold);
+      // Velocity is (-1,+.13). Tail samples follow the opposite vector.
+      const hx=-18+i*15,hy=-30+i*9,len=28+i*6;
+      for(let j=len;j>=1;j--){
+        const dx=j*1.5,dy=-dx*.13;
+        r(hx+dx,hy+dy,2,j<8?3:2,j>len*.74?'#ffd49477':j>len*.45?'#ffad74':gold);
+        if(j<11)r(hx+dx,hy+dy,2,1,'#fff9ce');
+      }
+      sparkle(hx,hy,gold);r(hx-2,hy-2,4,4,'#ffffec');
+      if(Math.sin(t*5+i)>0)r(hx+22,hy-7,2,2,light);
     }
   }
   g.restore();

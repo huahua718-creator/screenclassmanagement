@@ -373,3 +373,20 @@ test('hub scripts coexist with the map and sky campus in the browser global scop
  for(const file of ['hub.js','city.js','sky.js'])vm.runInContext(readFileSync(new URL('../'+file,import.meta.url),'utf8'),page);
  assert.equal(typeof page.renderClassHub,'function');assert.equal(typeof page.createCity,'function');
 });
+
+test('festival airborne phase has a rotating outdoor host, closes the canopy before landing',()=>{
+ const world={avatars:Array.from({length:30},(_,i)=>[i]),buildings:[0,1,2].map(id=>({id,date:'2026-12-23',level:4})),town:{levels:Array.from({length:6},()=>({visible:true,tier:1}))}};
+ const places=g.skyAssign(world,0);
+ assert.equal(places[0].visit,undefined);
+ assert.equal(places[0].kind,'walk');
+ assert.notEqual(g.skyAssign(world,1)[0].index,places[0].index);
+ assert.equal(g.skyFlight(0).open,0);
+ assert.equal(g.skyFlight(3).open,1);
+ assert.equal(g.skyFlight(8).open,0);
+ assert.equal(g.skyFlight(8).height,0);
+ for(let t=0;t<8;t+=.05){
+   const pose=g.skyFlight(t);
+   assert.ok(pose.height>=0&&pose.height<=1);
+   if(pose.open>0)assert.ok(pose.height>0);
+ }
+});

@@ -99,11 +99,13 @@ const SkyPortrait=(()=>{
     if(prop===4){box(16,32,15,11,'#9d303b');r(18,34,11,2,'#fff1cc');r(21,38,7,1,'#ffd679')}
     function arm(side){
       const shoulder=side===1?32:17;
-      const ex=shoulder+(sport?side*4:side),ey=read?34:shoot?23:35;
+      const ex=shoulder+(sport?side*4:side),ey=gesture==='滑降'?24:read?34:shoot?23:35;
       const wave=talk&&side===1&&beat<2;
       let hx=shoot?37:read?side===1?39:26:wave?40:sport?side===1?37:11:shoulder+side*2-side*step;
       let hy=shoot?11:read?35:wave?26+beat*2:sport?34+beat:41-Math.abs(step);
-      if(gesture==='歡呼'||(gesture&&side===1)){
+      if(gesture==='滑降'){hx=24+side*18;hy=16}
+      else if(gesture==='撐傘'&&side===1){hx=39;hy=33}
+      else if(gesture==='歡呼'||(gesture&&side===1)){
         hx=gesture==='擊掌'?46:gesture==='揮手'?39+beat*2:24+side*19;
         hy=gesture==='擊掌'?21+beat*3:gesture==='比讚'?30:13+beat;
       }

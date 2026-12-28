@@ -3,8 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin">
 <title>平台管理中心 · 天空校園</title>
-<link rel="stylesheet" href="/platform.css">
-<script defer src="/platform.js"></script>
+<link rel="stylesheet" href="/platform.css?v=classes1">
+<script defer src="/platform.js?v=classes1"></script>
 <script async src="https://accounts.google.com/gsi/client"></script>
 </head>
 <body>
@@ -29,6 +29,16 @@
 <article><span>有效試用班</span><b id="trials">—</b><small id="trialNote">七天內尚未到期</small></article>
 <article><span>今日備援請求</span><b id="usage">—</b><small id="rate"></small></article>
 </div>
+<section id="management">
+<div class="row"><h2>班級管理清單</h2><strong id="split"></strong></div>
+<div class="filters"><input type="search" maxlength="6" id="query" placeholder="搜尋六碼" aria-label="搜尋六碼" autocomplete="off">
+<select id="kind" aria-label="班級類別"><option value="">全部班級</option><option value="formal">正式班</option><option value="test">測試班</option></select>
+<span id="matches"></span></div>
+<p id="classStatus" role="status"></p>
+<table><thead><tr><th>班級六碼</th><th>註冊日期</th><th>最後使用（台灣時間）</th><th>Code.gs 版本</th><th>統計分類</th></tr></thead><tbody id="classRows"></tbody></table>
+<p>最後使用為大屏成功同步後的最近回報，每 5 分鐘最多回報一次。名錄查詢時間只供參考。版本來自大屏回報或「查版本」，舊班級可能尚未支援。</p>
+<p>標記測試班會排除正式班數、近七日同步與版本統計，不影響六碼、班級資料或實際 AI 用量。七天試用班另計。</p>
+</section>
 <div class="pair">
 <section><h2>近七日同步</h2><div id="bars"></div>
 <p>大屏成功同步後按六碼每日去重。只統計新版前端的回報，供趨勢參考。空白日可能尚未開始收集。</p></section>
@@ -46,9 +56,6 @@
 <p>公告對所有大屏公開，請勿包含學生資料。已開啟的頁面約 15 分鐘內更新。</p>
 <button id="publish">確認發布</button> <button class="quiet" id="remove">撤下公告</button></section>
 </div>
-<section><h2>中央名錄自動同步</h2>
-<p>開啟營運總覽時讀取最新登記數，停留在此頁時每 5 分鐘更新。按「重新整理」可立即同步。</p>
-<p>每組有效六碼只計一次，包含已登記的測試班，不含七天試用班。平台只取得總數與同步時間。</p></section>
 </div>
 </main>
 </body></html>

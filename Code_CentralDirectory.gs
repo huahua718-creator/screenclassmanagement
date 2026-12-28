@@ -151,7 +151,8 @@ function doPost(e) {
       payload = e.parameter;
     }
 
-    if(payload.action==='directoryCount')return jsonOutput(directoryCount_(payload.key));
+    if(['directoryCount','directoryList','directoryVersion'].includes(payload.action))
+      return jsonOutput(directoryCount_(payload.key,payload.action,payload.code));
     const rawUrl = payload.gasUrl || payload.url || "";
     const gasUrl = String(rawUrl).trim();
 
@@ -208,7 +209,7 @@ function doPost(e) {
 }
 
 // The private key lives only in Vercel Production. Keep just its SHA-256 verifier here.
-function directoryCount_(key) {
+function directoryCount_(key,action,selected) {
   if(typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key))return {success:false};
   const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,key)
     .map(b=>(b&255).toString(16).padStart(2,'0')).join('');
@@ -216,7 +217,20 @@ function directoryCount_(key) {
   const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
   if(!sheet||sheet.getRange(1,1).getDisplayValue().trim()!=='Code')return {success:false};
   const size=sheet.getLastRow()-1;
-  const rows=size>0?sheet.getRange(2,1,size,1).getDisplayValues():[];
-  const codes=new Set(rows.map(([code])=>code.trim().toUpperCase()).filter(code=>/^[A-Z0-9]{6}$/.test(code)));
-  return {success:true,count:codes.size,time:Date.now()};
+  const rows=size>0?sheet.getRange(2,1,size,4).getValues():[];
+  const millis=v=>{
+    const t=v instanceof Date?v.getTime():Date.parse(String(v));
+    return Number.isFinite(t)&&t>0?t:null;
+  };
+  const entries=new Map();
+  for(const [raw,url,created,lookup] of rows){
+    const code=String(raw).trim().toUpperCase();
+    if(!/^[A-Z0-9]{6}$/.test(code)||entries.has(code))continue;
+    if(action==='directoryVersion'&&code===selected)return {success:true,url:String(url).trim()};
+    entries.set(code,{code,registered:millis(created),lookup:millis(lookup)});
+  }
+  if(action==='directoryVersion')return {success:false};
+  const result={success:true,count:entries.size,time:Date.now()};
+  if(action==='directoryList')result.classes=Array.from(entries.values());
+  return result;
 }
