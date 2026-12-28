@@ -379,8 +379,10 @@ function createSkyCampus(){
       }
     }
     if(a.swing!==undefined){
-      for(let j=-22;j<=22;j++){
-        const h=-27+(a.swing>0?33:46)*a.swing*Math.sqrt(1-(j/22)**2);
+      const depth=(a.swing>0?33:46)*a.swing;
+      for(let i=0;i<=80;i++){
+        const angle=Math.PI*i/80;
+        const j=22*Math.cos(angle),h=-27+depth*Math.sin(angle);
         r(j-1,h-1,3,3,'#983355');r(j,h,1,1,'#ffe678');
       }
       for(const s of [-1,1])r(s*20-3,-29,6,3,'#36e9d4');
