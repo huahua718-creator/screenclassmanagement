@@ -1036,6 +1036,27 @@
 
     /* 班級首頁。隱藏畫布時保留原尺寸和筆跡。 */
     #mainScreen { min-height:0; isolation:isolate }
+    /* 只調整教室大屏。短視窗保留書寫空間，從兩側留白或滾輪可上下捲動。 */
+    body.screen-layout { height:100dvh; overflow-y:auto; padding-bottom:calc(var(--screen-inset,0px) + env(safe-area-inset-bottom,0px)) }
+    #screenInsetSetting { display:none }
+    .screen-layout #screenInsetSetting { display:block; margin-bottom:16px; font-weight:bold }
+    #screenInset { padding:8px; font-size:1rem; max-width:100% }
+    .screen-layout #mainScreen { min-height:360px }
+    .screen-layout #mainScreen.home.sky-on { min-height:clamp(440px,40vw,720px) }
+    .screen-layout #mainScreen:not(.home) { padding-inline:24px }
+    #paintCanvas { position:absolute; inset:0; display:block; width:100%; height:100%; touch-action:none }
+    .screen-layout .overlay-panel { height:calc(100vh - var(--screen-inset,0px)); height:calc(100dvh - var(--screen-inset,0px)); width:100%; overflow-y:auto }
+    .screen-layout .overlay-header { flex-shrink:0 }
+    .screen-layout .reminder-split-container, .screen-layout .overlay-panel>.card-list { min-height:200px }
+    .screen-layout .modal-backdrop { height:100dvh; width:100%; padding-bottom:var(--screen-inset,0px) }
+    .screen-layout .modal-box { max-height:calc(90dvh - var(--screen-inset,0px)) }
+    .screen-layout #classHome { overflow-y:auto; padding-bottom:8px }
+    .screen-layout :is(#classHome,.overlay-panel,.card-list,#homeTasks) { scrollbar-color:#6489a6 #e7eff6 }
+    @media(max-height:720px) {
+      .screen-layout>header { padding-block:7px }
+      .screen-layout #mainScreen.home #classHome { inset:10px }
+      .screen-layout .overlay-panel { padding:12px }
+    }
     #mainScreen.home .canvas-container, #mainScreen.home #draggableToolbar { visibility:hidden; transition:none }
     #mainScreen:not(.home) #classHome { display:none }
     #classHome {
@@ -2027,6 +2048,15 @@
 
       <!-- 狀態卡片 (自動區分 Demo試用 / 正式版) -->
       <div id="systemModeStatusCard" style="margin-bottom:15px; padding:12px; border-radius:10px; font-size:0.88rem; line-height:1.5;"></div>
+      <label id="screenInsetSetting">大屏底部留白
+        <select id="screenInset">
+          <option value="0">自動適應</option>
+          <option value="5">留白 5%</option>
+          <option value="10">留白 10%</option>
+          <option value="15">留白 15%</option>
+        </select>
+        <small style="display:block;margin-top:5px;font-weight:normal">若底部被設備工具列遮住，可增加留白。只套用到這台裝置的瀏覽器。</small>
+      </label>
       
       <div data-private-setting style="margin-bottom:15px;">
         <label style="font-weight:bold; display:block; margin-bottom:5px;">Google Apps Script (GAS) 部署網址：</label>
@@ -2410,6 +2440,15 @@
         document.getElementById('headerBtns').style.display = 'flex';
         
         setupScreen();
+        const inset = document.getElementById('screenInset');
+        inset.value = localStorage.getItem('screenBottomInset') || '0';
+        if (!inset.value) inset.value = '0';
+        const applyInset = () => document.body.style.setProperty('--screen-inset', inset.value+'vh');
+        applyInset();
+        inset.onchange = () => {
+          applyInset();
+          localStorage.setItem('screenBottomInset', inset.value);
+        };
         initClassHome();
         initCanvas(); // ★ 關鍵修復：補上原本遺漏的畫布初始化呼叫
         updateDynamicTitles('screen');
@@ -3412,48 +3451,30 @@ function initCanvas() {
   canvas = document.getElementById('paintCanvas');
   if (!canvas || !container) return;
 
-  setTimeout(() => {
-    const dpr = window.devicePixelRatio || 1;
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || (window.innerHeight - 80);
+  ctx = canvas.getContext('2d');
+  clearCanvas();
+  setMode('pen');
+  restoreUnsentHandwriting();
 
-    // 重新設定寬高會重置 Canvas Context 狀態
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-
-    ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
-
-    // 1. 填滿白色背景
-    clearCanvas();
-
-    // 2. 初始化設定為黑色畫筆模式
-    setMode('pen');
-    
-    // 3. 還原未傳送的手寫備份 (若有)
-    restoreUnsentHandwriting();
-  }, 100);
-
-  // 精準計算相對於 Canvas 的座標 (穩定支援滑鼠與觸控)
+  // 保留原始點陣，縮放及全螢幕切換時不清掉筆跡。以當下可見矩形換算至筆畫座標。
+  let scaleX, scaleY;
   function getPos(e) {
     const r = canvas.getBoundingClientRect();
-    const touch = (e.touches && e.touches.length > 0) ? e.touches[0] : null;
-    if (touch) {
-      return {
-        x: touch.clientX - r.left,
-        y: touch.clientY - r.top
-      };
-    }
+    const point = e.touches?.[0] || e;
     return {
-      x: e.clientX - r.left,
-      y: e.clientY - r.top
+      x: (point.clientX - r.left) * canvas.width / (r.width * scaleX),
+      y: (point.clientY - r.top) * canvas.height / (r.height * scaleY)
     };
   }
 
   // 開始書寫
   function startDrawing(e) {
-    if (!ctx) return; // 防呆：確保 Context 已準備好
+    const rect = canvas.getBoundingClientRect();
+    if (!ctx || !rect.width || !rect.height || e.touches?.length > 1) return;
     e.preventDefault();
+    scaleX = canvas.width / rect.width;
+    scaleY = canvas.height / rect.height;
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     isDrawing = true;
 
     // 每次落筆前，強制根據當前模式重設畫筆顏色與粗細
@@ -3492,6 +3513,17 @@ function initCanvas() {
   canvas.addEventListener('touchstart', startDrawing, { passive: false });
   canvas.addEventListener('touchmove', draw, { passive: false });
   canvas.addEventListener('touchend', stopDrawing);
+  canvas.addEventListener('touchcancel', stopDrawing);
+  window.addEventListener('blur', stopDrawing);
+  const toolbar = document.getElementById('draggableToolbar');
+  const main = document.getElementById('mainScreen');
+  function keepToolbarVisible(){
+    if (!toolbar.style.top || !main.clientHeight) return;
+    toolbar.style.top = Math.max(0, Math.min(toolbar.offsetTop, main.clientHeight-toolbar.offsetHeight-12))+'px';
+    toolbar.style.left = Math.max(0, Math.min(toolbar.offsetLeft, main.clientWidth-toolbar.offsetWidth))+'px';
+  }
+  if (window.ResizeObserver) new ResizeObserver(keepToolbarVisible).observe(main);
+  else window.addEventListener('resize', keepToolbarVisible);
 }
 
     // 切換畫筆/橡皮擦模式
@@ -3517,12 +3549,19 @@ function setMode(m) {
   // 清除畫布並重置為當前主題之背景色 (修復黑板模式被清除變白底之問題)
 function clearCanvas() { 
   if (!ctx || !canvas) return;
+  isDrawing = false;
+  const rect = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  if (rect.width && rect.height) {
+    canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+  }
+  ctx.setTransform(1,0,0,1,0,0);
   const cfg = (typeof THEME_CONFIGS !== 'undefined' && THEME_CONFIGS[currentThemeId]) 
     ? THEME_CONFIGS[currentThemeId] 
     : { canvasBg: '#ffffff' };
-  const dpr = window.devicePixelRatio || 1;
   ctx.fillStyle = cfg.canvasBg;
-  ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 let handwritingFallbackAccessCode = '';
@@ -3667,9 +3706,11 @@ async function submitHandwriting() {
           const img = new Image();
           img.src = savedImage;
           img.onload = () => {
-            const dpr = window.devicePixelRatio || 1;
             showWritingBoard(true);
-            ctx.drawImage(img, 0, 0, canvas.width / dpr, canvas.height / dpr);
+            ctx.save();
+            ctx.setTransform(1,0,0,1,0,0);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
           };
         }
       }
@@ -4327,9 +4368,11 @@ async function setupParentView() {
         if (e.target.closest('button')) return;
         
         isDragging = true;
+        const rect = toolbar.getBoundingClientRect();
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+        toolbar.style.top = (rect.top-toolbar.offsetParent.getBoundingClientRect().top)+'px';
         toolbar.style.transform = 'none';
-        offsetX = e.clientX - toolbar.getBoundingClientRect().left;
-        offsetY = e.clientY - toolbar.getBoundingClientRect().top;
         toolbar.setPointerCapture(e.pointerId);
       });
 
@@ -4340,7 +4383,7 @@ async function setupParentView() {
         let top = e.clientY - mainRect.top - offsetY;
 
         left = Math.max(0, Math.min(left, mainRect.width - toolbar.offsetWidth));
-        top = Math.max(0, Math.min(top, mainRect.height - toolbar.offsetHeight));
+        top = Math.max(0, Math.min(top, mainRect.height - toolbar.offsetHeight - 12));
 
         toolbar.style.left = left + 'px';
         toolbar.style.top = top + 'px';
@@ -5443,11 +5486,8 @@ function closeThemeModal() {
 function applyThemeToCanvas() {
   if (!canvas || !ctx) return;
   const cfg = THEME_CONFIGS[currentThemeId] || THEME_CONFIGS.academic;
-  const dpr = window.devicePixelRatio || 1;
-
   // 重置背景色
-  ctx.fillStyle = cfg.canvasBg;
-  ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+  clearCanvas();
 
   // 設置當前筆刷顏色
   if (mode === 'pen') {
