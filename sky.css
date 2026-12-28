@@ -139,3 +139,5 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 #skyScene[data-theme="蒸汽"]{background-color:#ffd4a0;background-blend-mode:multiply}
 #skyScene[data-theme="魔法"]{background-color:#e2beff;background-blend-mode:multiply}
 #skyBrand{max-width:71%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+#skyDialog:has(.pet-ballot){width:min(840px,95vw)}

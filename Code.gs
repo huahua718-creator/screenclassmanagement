@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.28.1';
+const CLASS_RELEASE_ = '2026.12.28.2';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1874,6 +1874,8 @@ function campusTabs_(tab,ss){
     ['一起把事情做好','班務次數','15','行動之星','開放'],['合作無間','互助次數','3','互助之星','開放'],['自主管理','幹部次數','5','自治之星','開放'],['每日進步','班務點數','100','成長之星','開放']]);
   create('挑戰票箱',['週一','候選快照','已投座號','累計票數','當選挑戰','達標日期','開票狀態']);
   create('城市建設',['建設名稱（固定）','每次造價','開放／停用','展示／隱藏'],civicDefaults_());
+  create('吉祥物票選',['輪次（新輪另加一列）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低票數','第二位共同任務次數','第三位共同任務次數','已投座號','累計票數（精靈、柴犬、貓咪）','開票結果','班級吉祥物','開票時間'],
+    [['第一屆吉祥物','開放','','1','3','8','','','','','']]);
   create('班旗票選',['輪次（新輪另加一列）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低票數','已投座號','代表色票數','圖案票數','開票結果','代表色','圖案','開票時間'],
     [['第一屆班旗','開放','','1','','','','','','','']]);
   create('校園生活',['座號','服裝','表情','髮飾造型','隨身物','目的地','下課時段']);
@@ -2100,6 +2102,8 @@ function citySync_(c,world,daily,week,works,history){
   const {tasks,awards}=cityGoals_(daily,history,campusRead_(ss,'共同任務',4),past,week,c.today,world.points,works);
   if(awards.length)campusAppend_(archive,awards);
   const all=past.concat(awards);
+  c.achievements=new Set(all.filter(r=>r[0]&&/^(永久|\d{4}-\d{2}-\d{2})\|/.test(r[0])&&
+    ['本週班務','本週全勤日','本週值日率','本週作業率','累積點數','完成建設'].includes(r[5])).map(r=>r[0])).size;
   const month=+c.today.slice(5,7),season=c.cfg['校園季節'];
   const events=all.map(r=>[r[1],r[2],r[3],['專案','班會'].includes(r[5])?r[5]:'任務']);
   for(const r of history)if(r[0]&&r[10]){
@@ -2292,6 +2296,57 @@ function councilDesk_(c,who,input,stamp){
   }
   return {...rules,items:councilView_(rows,who,rules),rights:who.rights||[],total:c.seats.length};
 }
+// Only aggregate counts leave the vote sheet. Re-open by appending a new round.
+function mascotRound_(rows,seats,now,achievements,seat='',vote=null){
+  const options=['雲朵精靈','雲朵柴犬','雲朵貓咪'];
+  const row=rows[rows.length-1]?.slice();
+  const [round,mode,end,min,first,second]=row||[];
+  const limits=[Number(first||3),Number(second||8)];
+  const previous=rows.slice(0,-1).reverse().find(r=>r[10]&&options.includes(r[9]));
+  let winner=previous?.[9]||'';
+  if(!round||rows.slice(0,-1).some(r=>r[0]===round)||!['開放','暫停','開票'].includes(mode)||
+    !Number.isSafeInteger(+min)||+min<1||limits.some(n=>!Number.isSafeInteger(n)||n<1)||limits[0]>=limits[1]||
+    end&&(!/^\d{4}-\d\d-\d\d ([01]\d|2[0-3]):[0-5]\d$/.test(end)||
+    !Number.isFinite(Date.parse(end.replace(' ','T')+':00+08:00'))))throw Error('請檢查吉祥物票選 A 至 F 欄');
+  const used=new Set(row[6].split(',').filter(Boolean));
+  const counts=JSON.parse(row[7]||'[0,0,0]');
+  if(!Array.isArray(counts)||counts.length!==3||counts.some(n=>!Number.isSafeInteger(n)||n<0)||
+    counts.reduce((s,n)=>s+n,0)!==used.size)throw Error('請檢查吉祥物票數');
+  const due=mode==='開票'||!!end&&now>=end;
+  let write=false;
+  if(vote){
+    if(!seat||!seats.includes(seat)||used.has(seat)||vote.round!==round||row[10]||mode!=='開放'||due)
+      throw Error('已投票或輪次已變更，請更新');
+    const index=options.indexOf(vote.choice);
+    if(index<0)throw Error('請選擇吉祥物');
+    used.add(seat);counts[index]++;
+    row[6]=[...used].join(',');row[7]=JSON.stringify(counts);write=true;
+  }
+  if(!row[10]&&(due||mode==='開放'&&seats.length&&seats.every(s=>used.has(s)))){
+    const top=Math.max(...counts);
+    if(used.size<+min)row[8]='未達門檻';
+    else if(counts.indexOf(top)!==counts.lastIndexOf(top))row[8]='平票';
+    else{winner=options[counts.indexOf(top)];row[8]='已開票'}
+    row[9]=winner;row[10]=now;write=true;
+  }
+  const closed=!!row[10];
+  if(closed)winner=row[9];
+  if(winner&&!options.includes(winner))throw Error('請檢查吉祥物名稱');
+  const order=winner?[winner,...options.filter(x=>x!==winner)]:options;
+  const unlocked=winner?order.slice(0,1+limits.filter(n=>achievements>=n).length):[options[0]];
+  return {write:write?row.slice(6):null,view:{round,options,end,min:+min,cast:used.size,total:seats.length,
+    status:closed?row[8]:mode,counts:closed?counts:null,winner,achievements,limits,unlocked}};
+}
+function mascotSync_(c,world,now,seat='',vote=null){
+  const sheet=c.ss.getSheetByName('吉祥物票選');
+  const rows=c.mascotRows||(c.mascotRows=classRows_(sheet,11));
+  const result=mascotRound_(rows,c.seats,now,c.achievements||0,seat,vote);
+  if(result.write){
+    sheet.getRange(rows.length+1,7,1,5).setNumberFormat('@').setValues([result.write]);
+    rows[rows.length-1].splice(6,5,...result.write);
+  }
+  world.town.mascot=result.view;
+}
 function flagRound_(rows,seats,now,seat='',vote=null){
   const colors=['翡翠綠','海洋藍','莓果紅','暮光紫','暖橘'],icons=['星芒','月牙','山峰','愛心','閃電'];
   const row=rows[rows.length-1]?.slice();
@@ -2419,6 +2474,10 @@ function skyWorld_(c,daily,state,works){
   const sheet=c.ss.getSheetByName('校園建設');
   const world=skyProgress_(daily,c.num('班務點數',10),classRows_(sheet,3),c.today);
   try{skyBallot_(c,world);citySync_(c,world,daily,state.monday,works,c.cityHistory)}catch(e){delete world.projects;world.voteError=String(e.message).slice(0,80)}
+  if(world.town){
+    try{mascotSync_(c,world,Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss'))}
+    catch(e){world.town.mascotError='請檢查吉祥物票選設定及票數'}
+  }
   const looks=new Map(campusRead_(c.ss,'校園角色',6).map(r=>[campusSeat_(r[0]),r]));
   const prefs=campusRead_(c.ss,'休閒偏好',2);
   c.preferenceRows=prefs;
@@ -2622,6 +2681,9 @@ function campusDesk_(input,c,state,permissions,who,works,week){
     // Applied under the same planner lock as attendance and routine updates.
   }else if(councilOp){
     // Council writes and reads share the existing planner lock.
+  }else if(op==='mascotVote'){
+    if(!seat||!state.sky?.town?.mascot)throw Error('請使用學生帳號並確認吉祥物票選設定');
+    mascotSync_(c,state.sky,stamp,seat,input);
   }else if(op==='flagVote'){
     if(!seat||!state.sky?.town?.flag)throw Error('請確認班旗已落成並使用學生帳號');
     flagSync_(c,state.sky,stamp,seat,input);
@@ -2695,6 +2757,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
     out.alerts=alerts.filter(r=>out.works.some(w=>w.title===r.title&&w.date===r.date)).map(r=>teacher?r:{...r,flag:false});
   }
   if(!out.council)out.council=councilDesk_(c,who,{op:'read'},stamp);
+  if(state.sky?.town?.mascot)out.mascot={...state.sky.town.mascot,voted:!!seat&&c.mascotRows[c.mascotRows.length-1][6].split(',').includes(seat)};
   if(state.sky?.town?.flag)out.flag={...state.sky.town.flag,voted:!!seat&&c.flagRows[c.flagRows.length-1][4].split(',').includes(seat)};
   if(teacher){
     out.issues=classRows_(issues,7).filter(r=>r[4]==='待處理');
@@ -2968,7 +3031,7 @@ function rosterMove_(ss,patch,from,to){
     '校園角色':{1:single},'校園生活':{1:single},'休閒偏好':{1:single},
     '幹部名冊':{14:single},'出缺席紀錄':{2:single},'自主紀錄':{2:single},
     '作業收取紀錄':{4:single},Missing_Items:{3:single},'班級提案':{3:single,11:csv},
-    '建設票箱':{3:csv},'挑戰票箱':{3:csv},'班旗票選':{5:csv},
+    '建設票箱':{3:csv},'挑戰票箱':{3:csv},'班旗票選':{5:csv},'吉祥物票選':{7:csv},
     '班級議會':{5:single,6:single,7:json},'自治專案':{5:single,7:json},
     '求助與交接':{5:student},'值日輪值':{1:duty},'班務異動':{4:duty,5:duty}
   };

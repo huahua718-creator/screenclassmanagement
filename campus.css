@@ -80,3 +80,9 @@
  .campus-desk.v4-open nav button{font-size:15px;padding:8px}
  .h4grid small{font-size:13px}
 }
+
+.pet-ballot{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:12px;margin:14px 0}
+.pet-ballot article{background:#eef9ff;color:#163855;border:1px solid #afd9e9;border-radius:18px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.pet-ballot small{flex:1;line-height:1.5}
+.pet-ballot b{color:#00685c}
+.pet-picture{width:108px;height:108px;background:url(mascots.png) no-repeat;background-size:1000% 300%;image-rendering:pixelated}

@@ -436,3 +436,55 @@ test('30 pupils rotate through outdoor stations without interrupting indoor visi
  assert.equal(stages.size,4);
  assert.equal(visitors.size,6);
 });
+
+test('mascot ballot stays private, respects pauses, deadline and ties, retains previous winner',()=>{
+ const now='2026-12-28 10:00',seats=['01','02'];
+ const old=['first','開票','','1','3','8','01','[0,0,1]','已開票','雲朵貓咪',now];
+ const row=['second','暫停','','1','2','5','','','','',''];
+ const run=(count,seat='',choice)=>g.mascotRound_([old,row],seats,now,count,seat,choice&&{round:'second',choice});
+ assert.throws(()=>run(0,'01','雲朵精靈'));
+ row[1]='開放';
+ const first=run(2,'01','雲朵精靈');
+ assert.equal(first.view.counts,null);
+ assert.equal(first.view.unlocked.length,2);
+ row.splice(6,5,...first.write);
+ const tie=run(5,'02','雲朵柴犬');
+ assert.equal(tie.view.status,'平票');
+ assert.equal(tie.view.winner,'雲朵貓咪');
+ assert.equal(tie.view.unlocked.length,3);
+ row[2]=now;row[3]='2';
+ assert.throws(()=>run(0,'02','雲朵精靈'));
+ assert.equal(run(0).view.status,'未達門檻');
+ row[3]='1';
+ assert.equal(run(0).view.winner,'雲朵精靈');
+ row[7]='[0,0,0]';
+ assert.throws(()=>run(0));
+});
+
+test('three campus companions move in eight directions, fetch, shelter and read without joining airborne students',()=>{
+ const ctx=vm.createContext({});
+ for(const file of ['sky-avatar.js','mascots.js'])vm.runInContext(readFileSync(new URL('../'+file,import.meta.url),'utf8'),ctx);
+ const {update}=vm.runInContext('Mascots',ctx);
+ const level={tier:1,visible:true},world={town:{levels:[,,,,level],mascot:{winner:'雲朵柴犬',unlocked:['雲朵柴犬','雲朵精靈','雲朵貓咪']}}};
+ const state={},events=new Set(),directions=new Set();
+ for(let frame=0;frame<1800;frame++){
+   const cast=[{x:1020,y:650,index:1,kind:'walk',size:2},{x:450,y:700,index:2,kind:'read'},
+     {x:750,y:600,index:3,kind:'walk',air:true}];
+   const weather=['晴天','雨天','雪天'][Math.floor(frame/600)];
+   const pets=update(state,world,cast,frame/20,{weather},true);
+   assert.equal(pets.length,3);
+   for(const p of pets){
+     assert.notEqual(p.friend,3);
+     if(p.moving)directions.add(p.dir);
+     if(p.carry)events.add('fetch');
+     if(p.star)events.add('star');
+     if(p.pose==='sleep'&&p.event==='read')events.add('read');
+     if(p.splash)events.add('rain');
+     if(p.event==='snow')events.add('snow');
+   }
+ }
+ assert.deepEqual(events,new Set(['fetch','star','read','rain','snow']));
+ assert.equal(directions.size,8);
+ level.visible=false;
+ assert.equal(update(state,world,[],91,{},true).length,0);
+});

@@ -764,7 +764,9 @@ function createSkyCampus(){
     const ball=skyBall(players,animTime);
     fly(animTime);
     if(animTime>=pet.until)skyRecess(cast,animTime,climate.weather,social);
-    for(const a of cast.filter(a=>a.phase!=='inside').sort((a,b)=>a.y-b.y)){
+    const pets=Mascots.update(pet,world,cast,animTime,climate,social&&animTime>=pet.until);
+    for(const a of cast.filter(a=>a.phase!=='inside').concat(pets).sort((a,b)=>a.y-b.y)){
+      if(a.mascot){ctx.globalAlpha=1;Mascots.paint(ctx,a,animTime);continue}
       ctx.globalAlpha=a.alpha??1;
       const {x,y,size,look,face,kind}=a;
       if(a.air){
@@ -876,6 +878,9 @@ function createSkyCampus(){
   }
   let lastDay;
   el('skyMore').onclick=()=>dialog('工具箱',[
+    ['班級夥伴 · 八方向預覽',()=>Mascots.gallery(panel,world,dialog)],
+    ...(world?.town?.mascot?[['吉祥物票選 · '+(world.town.mascot.winner||world.town.mascot.status),()=>campusDesk(true,'吉祥物票選')]]:[]),
+    ...(world?.town?.mascotError?[[world.town.mascotError]]:[]),
     ['青春日常 · 天氣預覽',()=>dialog('天氣預覽 · 45 秒後自動恢復',[
       ['晴天 · 跳繩、踢毽與合照',()=>previewDay('晴天')],
       ['雨天 · 共傘與水花',()=>previewDay('雨天')],

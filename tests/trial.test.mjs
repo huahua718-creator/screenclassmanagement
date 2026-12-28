@@ -69,3 +69,35 @@ test('same-name classrooms remain isolated, writes keep expiry, stale writes fai
   map.clear();
   assert.equal((await req('status',a.id)).status,410);
 });
+
+test('mascot election authenticates 30 students, hides live counts and unlocks companions from unique goals',()=>{
+  const {state,run,campus}=setup();
+  const plan=()=>run('getClassPlanner').sky.town.mascot;
+  const f=plan();
+  assert.equal(f.total,30);
+  const vote={op:'mascotVote',round:f.round,choice:'雲朵柴犬'};
+  const student=i=>({...vote,mode:'student',seatNo:String(i).padStart(2,'0'),pwd:'1234',pass:''});
+  assert.throws(()=>campus(vote));
+  assert.throws(()=>campus({...student(1),pwd:'wrong'}));
+  assert.throws(()=>campus({...student(1),round:'old'}));
+  assert.throws(()=>campus({...student(1),choice:'other'}));
+  const first=campus(student(1)).mascot;
+  assert.equal(first.voted,true);
+  assert.equal(first.cast,1);
+  assert.equal(first.counts,null);
+  assert.throws(()=>campus(student(1)));
+  for(let i=2;i<=30;i++)campus(student(i));
+  const result=plan();
+  assert.equal(result.winner,'雲朵柴犬');
+  assert.deepEqual([...result.counts],[0,30,0]);
+  assert.equal(result.unlocked[0],result.winner);
+  const archive=state.sheets['班級回憶館'];
+  for(let i=0;i<8;i++)archive.push(['永久|test'+i,'2026-12-01','test','獎勵','1','完成建設']);
+  archive.push(archive.at(-1));
+  assert.equal(plan().achievements,result.achievements+8);
+  assert.equal(plan().unlocked.length,3);
+  state.sheets['吉祥物票選'].push(['第二輪','開放','','1','3','8','','','','','']);
+  assert.throws(()=>campus(student(1)));
+  assert.equal(plan().winner,result.winner);
+  assert.equal(plan().cast,0);
+});

@@ -211,26 +211,6 @@ function civicScene(g,world,t,cast,pet){
   }
   if(civicActive(world,2))civicArt(g,2,446,479,world.town.levels[2].tier,t,3.65,flag);
   if(civicActive(world,3))civicArt(g,3,774,818,world.town.levels[3].tier,t,3.9);
-  if(civicActive(world,4)){
-    const near=cast.filter(a=>!a.phase&&a.kind==='walk'&&a.x>800&&a.x<1060&&a.y>570);
-    const friend=t%20<14&&(near.find(a=>a.index===pet.id)||near[0]);
-    pet.id=friend?.index;
-    const x=friend?friend.x+87:1150,y=friend?friend.y+36:787;
-    const dt=Math.max(0,Math.min(.1,t-pet.t));pet.t=t;
-    const k=Math.min(1,dt*175/Math.max(1,Math.hypot(x-pet.x,y-pet.y)));
-    pet.x+=(x-pet.x)*k;pet.y+=(y-pet.y)*k;
-    g.fillStyle='#18244d44';g.fillRect(pet.x-41,pet.y,82,8);
-    civicArt(g,4,pet.x,pet.y,world.town.levels[4].tier,t,2.75);
-    if(world.profile?.['吉祥物']){
-      g.save();g.textAlign='center';g.font='bold 22px sans-serif';
-      const label=world.profile['吉祥物'].slice(0,8),width=g.measureText(label).width+24;
-      g.fillStyle='#152b4df2';g.fillRect(pet.x-width/2,pet.y+7,width,32);g.fillStyle='#ffe6a2';g.fillText(label,pet.x,pet.y+31);g.restore();
-    }
-    if(friend&&Math.hypot(x-pet.x,y-pet.y)<30){
-      friend.gesture='揮手';
-      crest((x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},'愛心',pet.x-77,pet.y-129+6*Math.sin(t*4),4,'#ff4779');
-    }
-  }
   if(civicActive(world,5)){
     const show=t<pet.until;
     for(let i=0;i<(show?16:3);i++){
@@ -455,7 +435,8 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
       const cards=make(page,'div','','city-cards civic-gallery');
       w.town.levels.forEach((b,i)=>{
         const card=make(cards,'div'),c=make(card,'canvas');c.width=240;c.height=132;
-        civicArt(c.getContext('2d'),i,120,112,b.tier||1,0,2.4,w.town.flag);
+        if(i===4)Mascots.icon(c,w.town.mascot?.winner);
+        else civicArt(c.getContext('2d'),i,120,112,b.tier||1,0,2.4,w.town.flag);
         make(card,'strong',b.name+(i===2&&w.town.flag?' · '+w.town.flag.color+' '+w.town.flag.icon:''));
         make(card,'div',b.tier?'Lv.'+b.tier+(b.visible?' · 已展示':' · 已收藏'):'尚未建設');
       });

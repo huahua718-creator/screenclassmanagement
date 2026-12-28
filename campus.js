@@ -170,6 +170,31 @@ function campusDesk(student=false,initial=''){
     heading('近期補交');
     for(const [seat,title,d,end] of data.history.reverse())line(seat+' 號 · '+title+' · '+end+' 補交 · '+Math.max(0,(Date.parse(end)-Date.parse(d))/86400000)+' 天');
   }
+  function mascotPoll(){
+    const f=data.mascot,open=student&&!f.voted&&f.status==='開放';
+    heading(f.round+' · '+f.status+'　'+f.cast+' / '+f.total+' 人已投');
+    line('每人一票，投滿自動開票。最低 '+f.min+' 票'+(f.end?'，台北時間 '+f.end+' 截止。':'，也可由老師開票。'));
+    if(f.status==='平票'||f.status==='未達門檻')line('本輪不更換吉祥物，請老師另開新輪。');
+    if(f.voted&&!f.counts)line('你已完成投票，開票後公布票數。');
+    const grid=node('div','','pet-ballot');
+    body.append(grid);
+    f.options.forEach((name,i)=>{
+      const card=node('article'),icon=node('div','','pet-picture');
+      icon.style.backgroundPosition='0 '+i*50+'%';
+      const rank=f.unlocked.indexOf(name);
+      card.append(icon,node('strong',name+(f.counts?' · '+f.counts[i]+' 票':'')),
+        node('small',['揮翅送星光，雪天接雪花','陪人散步，最愛追球','陪讀、打盹，雨天找地方窩著'][i]));
+      if(f.winner)card.append(node('b',name===f.winner?'班級吉祥物':rank>0?'已解鎖夥伴':
+        '累積 '+f.limits[f.options.filter(n=>n!==f.winner).indexOf(name)]+' 次解鎖'));
+      if(open)card.append(button('投給'+name,()=>{
+        if(confirm('確定投給「'+name+'」？送出後無法改票。'))run('mascotVote',{choice:name,round:f.round});
+      },'primary'));
+      grid.append(card);
+    });
+    heading('全班已完成 '+f.achievements+' 次共同任務');
+    line('當選者先加入校園，累積完成 '+f.limits.join('、')+' 次共同任務後，其餘夥伴依上方順序加入。每週任務每週可計一次。');
+    if(data.teacher)line('試算表「吉祥物票選」B 欄填開放、暫停或開票，C 欄設截止時間，D 欄設最低票數，E、F 欄設解鎖次數。新輪請另加一列並填新的輪次名稱，G 至 K 欄留空。');
+  }
   function flagPoll(){
     const f=data.flag,open=student&&!f.voted&&f.status==='開放';
     const page=node('div','','civic-page'),hero=node('div','','civic-hero');
@@ -307,6 +332,7 @@ function campusDesk(student=false,initial=''){
       if(!student)tabs.unshift(['工作中心',officerHome]);
       tabs.splice(1,0,['班級提案',council]);
     }
+    if(data.mascot)tabs.splice(2,0,['吉祥物票選',mascotPoll]);
     if(data.flag)tabs.splice(2,0,['班旗票選',flagPoll]);
     if(data.service)tabs.splice(1,0,['自主求助',services]);
     if(data.challenge)tabs.splice(2,0,['每週挑戰',challenge]);
