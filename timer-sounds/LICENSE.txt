@@ -1,0 +1,9 @@
+Timer sound effects adapted from Kenney Interface Sounds by Kenney (www.kenney.nl).
+CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+Source: https://github.com/Calinou/kenney-interface-sounds/tree/4596a49eaf5a533948d49a47467f606bcdea70ff
+Adaptations: adjusted playback rate, double hit, short echo, edge fades and levels.
+breeze.wav from confirmation_001.wav
+glass.wav from glass_001.wav
+drop.wav from drop_001.wav
+pluck.wav from pluck_002.wav
+signal.wav from confirmation_004.wav

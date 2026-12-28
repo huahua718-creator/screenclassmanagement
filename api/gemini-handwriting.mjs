@@ -10,9 +10,11 @@ const recognitionModels = ['gemini-3.1-flash-lite', 'gemini-3.6-flash'];
 // increments together so parallel Vercel invocations share the same limits.
 const reserveQuota = `
 local counts = redis.call('MGET', unpack(KEYS))
+local custom=redis.call('GET','screen:ops:daily')
 local retry = 0
 for i = 1, #KEYS do
-  if tonumber(counts[i] or '0') >= tonumber(ARGV[i * 2 - 1]) then
+  local limit=(i==4 and custom) or ARGV[i * 2 - 1]
+  if tonumber(counts[i] or '0') >= tonumber(limit) then
     retry = math.max(retry, tonumber(ARGV[i * 2]))
   end
 end

@@ -618,6 +618,15 @@
     }
 
     /* ================= 倒數計時器 (Countdown Timer) ================= */
+    .timer-sound {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 14px;padding:12px;background:#eef6f9;border-radius:16px;margin:12px 0;color:#183850;font-size:16px}
+    .timer-sound label{display:flex;align-items:center;gap:6px;font-weight:600}
+    .timer-sound select,.timer-sound button{border:1px solid #bad0dc;border-radius:10px;background:white;color:inherit;padding:9px 11px;font:inherit}
+    .timer-sound button{background:#126966;color:white;font-weight:bold}
+    .timer-sound input{accent-color:#126966;width:auto}
+    #timerVolume{width:90px}#timerVolumeLabel{min-width:44px}
+    #toneHint:empty{display:none}
+    #timerOverlay{overflow-y:auto}
+    @media(max-height:820px){#timerOverlay .timer-circle-box{zoom:.76;margin-bottom:8px}#timerOverlay .timer-presets{margin-bottom:10px}}
     .timer-container {
       display: flex;
       flex-direction: column;
@@ -1318,7 +1327,8 @@
   <!-- 教師手機端畫面 -->
   <div id="teacherScreen" style="display:none;">
     <div class="teacher-card-grid">
-      <button hidden id="teacherCampus" class="mobile-btn-card" style="border-top:5px solid #168274" onclick="campusDesk(false,'管理中心')"><h3>教師管理中心</h3><p>班級設定、今日摘要、議會與學期成長</p></button>
+      <button hidden id="teacherStudents" class="mobile-btn-card" style="border-top:5px solid #097e96" onclick="campusDesk(false,'學生管理中心')"><h3>學生管理中心</h3><p>匯入名冊、編輯造型、學生異動與登入卡</p></button>
+        <button hidden id="teacherCampus" class="mobile-btn-card" style="border-top:5px solid #168274" onclick="campusDesk(false,'管理中心')"><h3>教師管理中心</h3><p>班級設定、今日摘要、議會與學期成長</p></button>
       <button hidden class="mobile-btn-card" id="teacherUpdate" style="border-top:5px solid #2563eb">
         <h3>🔄 班級系統更新</h3><p>檢查版本、自動備份與重新部署</p>
       </button>
@@ -1697,9 +1707,17 @@
         <button class="btn-outline" style="padding: 14px 24px; font-size: 1.1rem; color: #334155; border: 2px solid #cbd5e1; border-radius: 16px;" onclick="resetTimer()">
           🔄 重設
         </button>
-        <button class="btn-outline" style="padding: 14px 18px; font-size: 1.1rem; color: #f59e0b; border: 2px solid #f59e0b; border-radius: 16px;" onclick="playTimerAlarm(true)" title="試聽木琴旋律">
-          ♫ 試聽旋律
-        </button>
+      </div>
+      <div class="timer-sound">
+        <label>結束鈴聲 <select id="timerTone">
+          <option value="breeze">微風雙響</option><option value="glass">水晶風鈴</option>
+          <option value="drop">雨滴泡泡</option><option value="pluck">輕快撥弦</option>
+          <option value="signal">任務完成</option><option value="classic">經典木琴</option>
+        </select></label>
+        <button type="button" onclick="playTimerAlarm(true)">♫ 試聽</button>
+        <label>音量 <input id="timerVolume" type="range" min="0" max="100" step="5" value="80"><output id="timerVolumeLabel"></output></label>
+        <label><input type="checkbox" id="timerTicks" checked>最後 3 秒提示</label>
+        <small role="status" id="toneHint"></small>
       </div>
 
       <!-- 微調分秒 -->
@@ -3058,7 +3076,7 @@ function initTeacherSchedule() {
   dlg.onclose=()=>{clear();pass.value='';};
   el('photoClose').onclick=()=>dlg.close();
   el('teacherUpdate').hidden=false;
-  el('teacherCampus').hidden=false;
+  el('teacherStudents').hidden=el('teacherCampus').hidden=false;
   el('teacherUpdate').onclick=()=>{
     const code=localStorage.getItem('CLASS_CODE')||'';
     if(!/^[A-Z0-9]{6}$/.test(code)) return alert('請先使用六碼綁定正式班級');
@@ -3284,6 +3302,7 @@ function initPlanner() {
       const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
       state=r;
+      if(!change&&!trialMode&&!isDemoMode())reportPlatformActivity().catch(()=>{});
       el('workDesk').hidden=!r.homeworkEnabled;
       el('workDesk').classList.toggle('campus-entry',!!r.campus);
       el('campusBar').hidden=el('myCampus').hidden=!r.campus;
@@ -4673,7 +4692,7 @@ function playVictoryFanfare() {
 }
 
 // 木琴音色：短促敲擊、柔和基音與快速衰減的泛音
-function timerNote(ctx, at, hz, length, volume) {
+function timerNote(ctx, at, hz, length, volume, destination=ctx.destination) {
   for (const [ratio, level, decay] of [[1,1,1],[2,.24,.48],[4.01,.09,.2]]) {
     const voice = ctx.createOscillator();
     const envelope = ctx.createGain();
@@ -4682,7 +4701,7 @@ function timerNote(ctx, at, hz, length, volume) {
     envelope.gain.setValueAtTime(0, at);
     envelope.gain.linearRampToValueAtTime(volume * level, at + .008);
     envelope.gain.exponentialRampToValueAtTime(.0001, end);
-    voice.connect(envelope).connect(ctx.destination);
+    voice.connect(envelope).connect(destination);
     voice.start(at);
     voice.stop(end);
   }
@@ -4690,20 +4709,17 @@ function timerNote(ctx, at, hz, length, volume) {
 
 function playTimerBeep() {
   const ctx = getAudioContext();
-  if (ctx) timerNote(ctx, ctx.currentTime, [0,494,440,370][timerRemainingSeconds], .19, .12);
+  if (ctx) timerNote(ctx, ctx.currentTime, [0,494,440,370][timerRemainingSeconds], .19, .12*timerSound.tickLevel());
 }
 
-let previewUntil = 0;
-function playTimerAlarm(preview = false) {
-  const ctx = getAudioContext();
-  if (!ctx || (preview && (ctx.currentTime < previewUntil || (isTimerRunning && timerRemainingSeconds <= 5)))) return;
-  const start = ctx.currentTime + .02;
-  previewUntil = start + 2;
+function playTimerAlarm(preview=false){return timerSound.play(preview)}
+function classicAlarm(ctx,destination) {
+  const start=ctx.currentTime+.02;
   // 切分節奏，以低音和高音一起收尾
   for (const [offset, hz, length] of [
     [0,392,.45],[.16,494,.45],[.32,587,.55],[.62,494,.4],
     [.78,659,.45],[1.03,392,.85],[1.03,784,.95]
-  ]) timerNote(ctx, start + offset, hz, length, .19);
+  ]) timerNote(ctx, start + offset, hz, length, .19,destination);
 }
 
 // =========================================================================
@@ -5131,10 +5147,12 @@ function openCountdownTool() {
 }
 
 function closeCountdownTool() {
+  timerSound.stop(true);
   document.getElementById('timerOverlay').classList.remove('active');
 }
 
 function setTimerPreset(seconds) {
+  timerSound.stop();
   pauseTimer();
   timerTotalSeconds = seconds;
   timerRemainingSeconds = seconds;
@@ -5161,6 +5179,7 @@ function toggleTimer() {
 }
 
 function startTimer() {
+  timerSound.stop();timerSound.prepare();
   if (timerRemainingSeconds <= 0) {
     timerRemainingSeconds = timerTotalSeconds;
   }
@@ -5204,6 +5223,7 @@ function pauseTimer() {
 }
 
 function resetTimer() {
+  timerSound.stop();
   pauseTimer();
   timerRemainingSeconds = timerTotalSeconds;
   document.getElementById('timerStatusHint').innerText = "準備就緒";
@@ -5515,5 +5535,7 @@ function saveCustomTeacherPin() {
 }
 
   </script>
+  <script src="/timer-sound.js"></script>
+  <script src="/platform-screen.js"></script>
 </body>
 </html>

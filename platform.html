@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>平台管理中心 · 天空校園</title>
+<link rel="stylesheet" href="/platform.css">
+<script defer src="/platform.js"></script>
+<script async src="https://accounts.google.com/gsi/client"></script>
+</head>
+<body>
+<header><div><a href="/">天空校園</a> <span>／ 平台管理中心</span></div><button id="exit" hidden>登出</button></header>
+<main>
+<section id="signin">
+<div class="mark" aria-hidden="true">☁</div>
+<small>天空校園 · 營運管理</small>
+<h1>平台管理中心</h1>
+<p>請使用平台管理者的 Google 帳號登入。</p>
+<div id="googleLogin"></div>
+<hr>
+<p>要匯入學生名冊或編輯造型？</p><a href="/?role=teacher">前往教師手機端 → 學生管理中心</a>
+</section>
+<p id="message" role="status" aria-live="polite">正在載入 Google 登入…</p>
+<div id="desk" hidden>
+<div class="row"><h1>營運總覽</h1><button id="refresh">重新整理</button></div>
+<p id="time"></p>
+<div class="tiles">
+<article><span>正式班登記</span><b id="total">—</b><small id="asof">尚未同步名錄</small></article>
+<article><span>今日同步班級</span><b id="active">—</b><small>正式班大屏回報</small></article>
+<article><span>有效試用班</span><b id="trials">—</b><small id="trialNote">七天內尚未到期</small></article>
+<article><span>今日備援請求</span><b id="usage">—</b><small id="rate"></small></article>
+</div>
+<div class="pair">
+<section><h2>近七日同步</h2><div id="bars"></div>
+<p>大屏成功同步後按六碼每日去重。只統計新版前端的回報，供趨勢參考。空白日可能尚未開始收集。</p></section>
+<section><h2>今日班級版本</h2><p id="release"></p>
+<div id="versions"></div><hr><p>只有今天回報的大屏列入統計。既有班級由老師自行一鍵更新。</p></section>
+<section><h2>Gemini 備援用量</h2>
+<p id="quotaState"></p><progress id="quota" max="100" value="0"></progress>
+<p>台灣時間每日 08:00 重設。每班每日 30 次、每分鐘 5 次，全站每分鐘 20 次。模型重試也會計入。</p>
+<form id="limitForm"><label>全站每日上限 <input id="limit" required type="number" min="0" max="1000" step="1"></label>
+<p>預設 100 次，設為 0 暫停備援。提高上限可能增加費用。</p><button>儲存上限</button></form></section>
+<section><h2>大屏公告</h2>
+<p id="current"></p>
+<textarea id="draft" rows="3" maxlength="100" placeholder="輸入 100 字以內的純文字" aria-label="公告內容"></textarea>
+<div id="preview"></div>
+<p>公告對所有大屏公開，請勿包含學生資料。已開啟的頁面約 15 分鐘內更新。</p>
+<button id="publish">確認發布</button> <button class="quiet" id="remove">撤下公告</button></section>
+</div>
+<section><h2>更新中央名錄統計</h2>
+<p>在「班級系統中央名錄」的 Directory 工作表複製 A 欄，貼到下方。瀏覽器會略過標題和空白列，重複代碼只算一班。只儲存總數與時間，包含測試班。</p>
+<textarea id="codes" rows="3" autocomplete="off" placeholder="只貼 A 欄，請勿貼上部署網址" aria-label="名錄代碼"></textarea>
+<p id="counter"></p><button id="countSave" disabled>更新登記總數</button></section>
+</div>
+</main>
+</body></html>

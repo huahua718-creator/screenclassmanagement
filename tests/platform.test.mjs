@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign,createHash} from 'node:crypto';
+import {handle,ownerSession} from '../api/platform.mjs';
+
+test('Google identity requires the owner, app audience, valid signature and a recent login',async()=>{
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+  const keys=async()=>new Map([['test',publicKey]]);
+  const expected=createHash('sha256').update('test-owner').digest('hex');
+  const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+  const now=Math.floor(Date.now()/1000);
+  function token(extra={}){
+    const data=encode({alg:'RS256',kid:'test'})+'.'+encode({iss:'accounts.google.com',sub:'test-owner',email_verified:true,
+      aud:'828696260378-aliu6u4ugegarithj26tmtuf91evm0mp.apps.googleusercontent.com',iat:now,exp:now+3600,...extra});
+    return data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');
+  }
+  assert.equal(await ownerSession(token(),keys,expected),true);
+  for(const patch of [{sub:'teacher'},{aud:'other'},{iss:'test'},{exp:now},{iat:now-1900},{email_verified:false}])
+    assert.equal(await ownerSession(token(patch),keys,expected),false);
+  assert.equal(await ownerSession(token()+'xA',keys,expected),false);
+  assert.equal(await ownerSession(token(),keys),false);
+});
+const post=body=>new Request('https://example.test/api/platform',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+test('public may read only the bulletin and unauthorized operations do not touch Redis',async()=>{
+  let requests=[];
+  const store=async c=>{requests.push(c);return '測試'};
+  for(const action of ['read','daily','directory','notice','trials'])
+    assert.equal((await handle(post({action}),store)).status,401);
+  assert.equal(requests.length,0);
+  const r=await handle(new Request('https://example.test/api/platform'),store);
+  assert.deepEqual(await r.json(),{notice:'測試'});
+  assert.deepEqual(requests,[['GET','screen:ops:notice']]);
+});
+test('overview groups versions, preserves zero daily limit, trial scan discloses only counts',async()=>{
+  const store=async ([cmd])=>{
+    if(cmd==='EVAL')return [[2,0,0,0,0,0,0],['unknown','2020.1.1.1']];
+    if(cmd==='MGET')return [null,null,'0','13',null];
+    if(cmd==='SCAN')return ['0',Array(2).fill('screen:trial:v4:'+'a'.repeat(40))];
+    throw Error('unexpected');
+  };
+  const read=async action=>(await handle(post({action}),store,()=>true)).json();
+  const data=await read('read');
+  assert.equal(data.daily,0);assert.equal(data.used,13);assert.equal(data.days[0].count,2);
+  assert.deepEqual(data.buckets,{latest:0,older:1,unknown:1});
+  assert.deepEqual(await read('trials'),{count:1,partial:false});
+});
+test('admin settings validate bounds before writing',async()=>{
+  const calls=[],save=async body=>(await handle(post(body),async x=>calls.push(x),()=>true)).status;
+  assert.equal(await save({action:'daily',limit:1001}),400);
+  assert.equal(await save({action:'notice',text:'<b>test</b>'}),400);
+  assert.equal(await save({action:'directory',count:-1}),400);
+  assert.equal(calls.length,0);
+  assert.equal(await save({action:'daily',limit:0}),200);
+  assert.equal(await save({action:'notice',text:'下課見'}),200);
+  assert.deepEqual(calls,[['SET','screen:ops:daily','0'],['SET','screen:ops:notice','下課見']]);
+});
