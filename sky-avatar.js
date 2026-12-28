@@ -11,9 +11,14 @@ const SkyPortrait=(()=>{
   // Cache poses in native pixel resolution. The main canvas only composites
   // the complete sprites, keeping the number of calls independent of detail.
   const sprites=new Map();
-  function sprite(look,pose){
-    const {kind,step,blink,beat,shoot,gesture}=pose;
-    const key=[...look,kind,step,blink,kind==='walk'?0:beat,!!shoot,gesture].join('/');
+  // Screen-space octants clockwise from east. Pauses keep the last heading.
+  function heading(dx,dy,previous=1){
+    if(!Number.isFinite(dx+dy)||Math.hypot(dx,dy)<.001)return previous;
+    return (Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8;
+  }
+  function sprite(look,pose,view=3){
+    const {kind,step=0,blink,beat=0,shoot,gesture,pace}=pose;
+    const key=[...look,view,kind,step,!!blink,kind==='walk'&&!gesture?0:beat,!!shoot,gesture,pace].join('/');
     if(sprites.has(key))return sprites.get(key);
     const tile=document.createElement('canvas');tile.width=48;tile.height=68;
     const g=tile.getContext('2d');
@@ -39,11 +44,128 @@ const SkyPortrait=(()=>{
         }
       });
     }
+    // A sprite is built at 48x68. Rear and profile views have their own
+    // silhouettes, layer order and joint positions. The opposite side is mirrored.
+    function directional(){
+      const back=view<2,side=view===2,straight=view===0||view===4;
+      const run=pace==='run',stride=step/3,bob=step===0?0:run?-2:-1;
+      const body=side?25:24,spread=straight?4:side?1:3;
+      const near=side||view===1?-1:1;
+      const uniformLeg=skirt||sport?skin:'#354572';
+      function leg(s){
+        const phase=stride*s,depth=Math.max(0,-phase);
+        const hip=body+spread*s,travel=straight?0:Math.round(phase*(run?10:7));
+        const ankle=hip+travel,heel=60-Math.round(depth*(run?7:4))-(straight?Math.round(phase*2):0)-Number(s!==near);
+        const knee=hip+Math.round(travel*.63)+(straight?0:run?4:2);
+        const k=50+bob-Math.round(depth*2);
+        for(const w of [7,5]){
+          line(hip,40+bob,knee,k,w,w===7?ink:uniformLeg);
+          line(knee,k,ankle,heel,w-1,w===7?ink:skirt?'#32406b':sport?'#f9f6e8':'#263356');
+        }
+        r(ankle-2,heel-3,4,2,'#acc6ee');
+        const shoe=ankle-(straight?4:3);
+        box(shoe,heel,9,5,skirt?'#8c4546':'#edf5ff');r(shoe+1,heel+3,7,1,fold);
+        r(shoe+2,heel+1,3,1,'#fff');
+      }
+      leg(-near);leg(near);
+      g.save();g.translate(0,bob);
+      function sleeve(s){
+        const shoulder=body+s*(side?2:8),swing=-s*stride;
+        let ex=shoulder+(straight?s:Math.round(swing*5)),ey=35;
+        let hx=shoulder+(straight?s*2:Math.round(swing*(run?11:8))),hy=41-Math.abs(step);
+        if(run){ey=36;hy=31-Math.round(swing*4);hx+=3}
+        if(gesture==='撐傘'&&s===1){ex=36;ey=38;hx=39;hy=33}
+        if(gesture==='揮手'&&s===1){ex=37;ey=27;hx=39+beat;hy=17}
+        line(shoulder,29,ex,ey,7,ink);line(ex,ey,hx,hy,6,ink);
+        line(shoulder,29,ex,ey,5,cloth);line(ex,ey,hx,hy,4,coat?fold:skin);
+        box(hx-2,hy-2,5,5,skin);
+      }
+      sleeve(-near);
+      const w=side?14:18,x=body-w/2;
+      box(x,25,w,18,cloth);r(x+1,27,3,14,fold);r(x+1,39,w-2,2,fold);
+      if(skirt){
+        for(let j=0;j<7;j++){
+          const d=Math.floor(j/2);
+          r(x-d,39+j,w+d*2,1,ink);
+          if(j<6)for(let k=x-d+1;k<x+w+d-2;k+=4)r(k,39+j,3,1,'#45578a');
+        }
+      }
+      if(view===4){
+        line(17,27,24,33,2,'#fff');line(31,27,24,33,2,'#fff');
+        r(23,31,3,7,'#c33751');r(28,33,3,2,'#ffcc69');r(17,28,2,10,ink);r(29,28,2,10,ink);
+      }else if(side){r(30,29,2,10,'#fff7de');r(29,32,2,4,'#c44a59')}
+      if(suit===6){r(x+4,29,2,10,'white');r(x+w-5,29,2,10,'white')}
+      if(suit===2||suit===7){box(x,25,w,7,fold);r(x+4,29,w-8,3,cloth)}
+      if(suit===4||suit===5||suit===8)r(x+2,38,w-4,2,'#ffdc7c');
+      if((back||side)&&(!suit||suit===3||prop===2)){
+        const left=view===0?16:view===1?12:10,width=side?11:16;
+        const leather=suit===3||prop===2;
+        box(left,26,width,18,leather?'#a36539':'#334569');
+        r(left+2,27,width-4,2,leather?'#ffc56c':'#798fbe');
+        box(left+1,34,width-2,8,leather?'#d78943':'#4b6793');
+        r(left+3,36,4,2,'#ffe7ad');r(left+width-4,29,2,4,'#b3ddf5');
+      }
+      if(prop===1||suit===8){r(14,27,19,3,'#f2a448');r(9,30,10,3,'#d74c50');r(7,31,5,4,'#ffba49')}
+      if(prop>1&&!back){
+        const ax=side?29:23;
+        if(prop===2)box(ax,36,10,7,'#c98b48');
+        if(prop===3){box(ax-4,33,11,8,'#96b4db');box(ax-1,34,6,6,'#405270')}
+        if(prop===4){box(ax-3,33,13,10,'#a44141');r(ax-2,35,10,2,'#ffecca')}
+      }
+      // Stepped outline with separate nape, sideburns and ponytail.
+      const cx=side?26:24;
+      if(cut===2){box(cx-11,13,side?14:22,20,dark);r(cx-10,22,4,9,mid);r(cx-8,28,1,4,light)}
+      if(cut===1&&!back){box(cx-17,12,9,12,mid);r(cx-18,19,5,8,dark);r(cx-16,15,2,6,light);r(cx-12,13,4,4,'#ff617d')}
+      for(let j=0;j<22;j++){
+        const radius=[5,8,9,10,11,11,11,11,11,11,11,11,11,11,11,10,10,9,8,7,6,4][j];
+        r(cx-radius,5+j,radius*2,1,ink);
+        if(j&&j<21)r(cx-radius+1,5+j,radius*2-2,1,j<11?mid:dark);
+      }
+      r(cx-6,7,10,2,light);r(cx-8,9,5,2,light);r(cx+5,10,3,2,light);
+      if(cut===0){line(cx-6,8,cx-8,4,2,dark);r(cx+1,4,5,2,mid)}
+      if(back){
+        for(let j=-8;j<9;j+=4){const h=(j+12)%3+4;r(cx+j,12,3,h,mid);r(cx+j,17,1,3,light)}
+        if(cut===3)r(16,19,16,2,mid);
+        if(cut===2){r(cx-7,16,14,15,dark);for(let j=-6;j<6;j+=4)r(cx+j,20,2,11,mid)}
+        if(cut===1){const tx=cx-(view===1?8:3);box(tx,16,9,13,mid);r(tx+1,15,7,3,'#fa566f');r(tx+2,19,2,6,light);r(tx+step,27,6,4,dark)}
+        if(view===1){r(32,14,3,8,shade);r(33,16,2,5,skin);r(30,18,3,4,shade);r(31,19,2,2,skin)}
+      }else{
+        const x0=side?28:16,x1=side?36:32;
+        r(x0,15,x1-x0,7,shade);r(x0+1,16,x1-x0-1,6,skin);
+        r(x0+1,21,x1-x0-2,3,skin);r(x0+3,24,x1-x0-5,2,skin);
+        if(side){r(26,18,3,5,shade);r(27,19,2,2,skin);r(35,20,3,2,skin)}
+        const eyes=side?[32]:[19,27];
+        for(const eye of eyes){
+          r(eye,16,3,1,dark);
+          if(blink||mood===1||mood===4||mood===3&&eye===27)r(eye,20,4,1,ink);
+          else{r(eye,18,3,4,ink);r(eye+1,18,1,1,'#fff')}
+          r(eye-1,22,3,1,mood===4?'#fa8a98':shade);
+          if(extra===1){r(eye-2,17,7,1,ink);r(eye-2,22,7,1,ink);r(eye-2,18,1,4,ink);r(eye+4,18,1,4,ink)}
+        }
+        if(extra===1)r(side?26:23,18,side?5:3,1,ink);
+        r(side?33:23,23,3,mood===2?2:1,'#af4a50');
+        if(cut===3)r(x0-1,13,x1-x0+1,3,dark);
+        else{r(x0,13,4,4,mid);r(x0+5,13,2,3,mid)}
+      }
+      if(style===1)for(const xx of [cx-13,cx+5]){box(xx,5,9,8,mid);r(xx+2,6,4,2,light);r(xx,12,8,2,'#ff719f')}
+      if(style===2)for(let j=0;j<4;j++)box(cx-11+5*j,6+j%2,7,7,mid);
+      if(style===3){box(cx-12,6,25,8,fold);r(cx-9,4,19,5,cloth);box(cx-3,1,7,5,'#fff7ca')}
+      if(extra===2){box(cx-11,6,22,8,'#326f9f');r(cx-6,4,12,3,'#204877');r(cx-2,7,4,3,'#c5efff');
+        if(!back)r(cx+(side?5:-10),12,side?13:20,3,ink);else r(cx-4,11,8,2,ink)}
+      if(extra===3){r(cx-7,5,14,2,ink);box(side?23:cx-12,15,6,9,'#42cfc9');if(straight)box(cx+6,15,6,9,'#42cfc9')}
+      if(extra===4){line(cx-9,12,cx-5,15,2,'#fa6382');line(cx-9,15,cx-5,12,2,'#ffcf5c')}
+      if(suit===6)r(cx-11,12,22,2,'#fff7de');
+      if(suit===8)for(let j=-1;j<=1;j++)box(cx+j*7-2,3,5,7,'#ffd572');
+      sleeve(near);g.restore();
+    }
+    if(view!==3)directional();
+    else {
     // Two articulated legs, knee bend, high socks and sneaker soles.
     for(const side of [-1,1]){
       const hip=24+side*4,knee=hip+(seated?7:side*(sport?4:1)+side*step),
-        foot=seated?knee-1:hip+side*(sport?6:1)+side*step*2,
-        heel=60-(side*step<0?Math.abs(step):0);
+        kick=gesture==='踢毽'&&side===1&&!beat,
+        foot=kick?38:seated?knee-1:hip+side*(sport?6:1)+side*step*2,
+        heel=kick?50:60-(side*step<0?Math.abs(step):0);
       const clothLeg=skirt||sport?skin:'#354572';
       line(hip,40+lift,knee,51,7,ink);line(knee,51,foot,heel,6,ink);
       line(hip,40+lift,knee,51,5,clothLeg);line(knee,51,foot,heel,4,skirt?ink:sport?'#f7fbfc':'#293a62');
@@ -103,7 +225,12 @@ const SkyPortrait=(()=>{
       const wave=talk&&side===1&&beat<2;
       let hx=shoot?37:read?side===1?39:26:wave?40:sport?side===1?37:11:shoulder+side*2-side*step;
       let hy=shoot?11:read?35:wave?26+beat*2:sport?34+beat:41-Math.abs(step);
-      if(gesture==='滑降'){hx=24+side*18;hy=16}
+      if(gesture==='跳繩'){hx=24+side*18;hy=38}
+      else if(gesture==='拍照'){hx=side>0?39:24;hy=24}
+      else if(gesture==='堆雪'){hx=side>0?40:30;hy=42}
+      else if(gesture==='接球'&&side===1){hx=40;hy=23}
+      else if(gesture==='踢毽'){hx=24+side*16;hy=35}
+      else if(gesture==='滑降'){hx=24+side*18;hy=16}
       else if(gesture==='撐傘'&&side===1){hx=39;hy=33}
       else if(gesture==='歡呼'||(gesture&&side===1)){
         hx=gesture==='擊掌'?46:gesture==='揮手'?39+beat*2:24+side*19;
@@ -194,13 +321,18 @@ const SkyPortrait=(()=>{
       r(24,36,3,3,skin);r(38,35,3,3,skin);
     }
     g.restore();
-    if(sprites.size>=1200)sprites.clear();
+    }
+    if(sprites.size>=1600)sprites.delete(sprites.keys().next().value);
     sprites.set(key,tile);return tile;
   }
   function avatar(g,look,x,y,size,face,pose={kind:'still',step:0,beat:0}){
     const scale=size/2;
+    const moving=pose.kind==='walk'&&(!pose.gesture||['撐傘','揮手'].includes(pose.gesture));
+    const dir=moving?heading(pose.dx,pose.dy,face<0?3:1):face<0?3:1;
+    const view=[2,3,4,3,2,1,0,1][dir];
+    const flip=dir===2||dir===6?(pose.gesture==='撐傘'?face:1):dir>=3&&dir<=5?-1:1;
     g.save();g.imageSmoothingEnabled=false;g.translate(Math.round(x),Math.round(y));
-    g.scale(face*scale,scale);g.drawImage(sprite(look,pose),-24,-65);g.restore();
+    g.scale(flip*scale,scale);g.drawImage(sprite(look,pose,view),-24,-65);g.restore();
   }
 
   const urls=new Map();
@@ -225,5 +357,5 @@ const SkyPortrait=(()=>{
       if(looks?.length===students.length)students.forEach((s,i)=>s.look=looks[i]);
     }catch{} // Older class deployments can still use seat-based defaults.
   }
-  return {avatar,url,fallback,hydrate};
+  return {avatar,url,fallback,hydrate,heading};
 })();

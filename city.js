@@ -109,7 +109,11 @@ function cityTraffic(world,t){
     const gate=Math.min(1,k*5),arrival=Math.max(0,1-(1-k)*6);
     const side=x<400?-1:1;
     const ax=home[0]+(400-home[0])*gate,ay=home[1]+(221-home[1])*gate;
-    return {look,index,id,phase,chair,fade,
+    // Differentiate the curved bridge, including both approach ramps.
+    const velocity=phase==='out'?1:phase==='back'?-1:0;
+    const vx=x-ax+(k<.2?(400-home[0])*5*(1-k):0)+(arrival?6*(dx+Math.sin(t*1.3+index)*3):0);
+    const vy=y-ay+(k<.2?(221-home[1])*5*(1-k):0)+Math.PI*Math.cos(k*Math.PI)*(phase==='back'?14:6)+(arrival?6*(chair%2)*4:0);
+    return {look,index,id,phase,chair,fade,dx:vx*velocity,dy:vy*velocity,
       x:ax+(x-ax)*k+arrival*(dx+Math.sin(t*1.3+index)*3),
       y:ay+(y-ay)*k+Math.sin(k*Math.PI)*(10+(phase==='back'?4:-4))+arrival*(chair%2)*4,
       face:phase==='visit'?(chair%2?-1:1):side*(phase==='back'?-1:1)};
@@ -413,6 +417,10 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
           });
         }
         const cast=cityTraffic(w,t).sort((a,b)=>a.y-b.y);
+        for(const a of cast)if(a.phase==='out'){
+          const other=cast.find(b=>b.id===a.id&&b.phase==='back'&&Math.hypot(a.x-b.x,a.y-b.y)<24);
+          if(other)a.wave=other.wave=true;
+        }
         for(const a of cast){
           const walking=['out','back'].includes(a.phase);
           if(lights&&walking){
@@ -423,7 +431,7 @@ function createCity({panel,dialog,avatar,building,getWorld,getTime,openRoom}){
           }
           g.fillStyle='#0b254066';g.fillRect(a.x-5,a.y-1,10,2);
           avatar(g,a.look,a.x,a.y,walking ? .68:.81,a.face||1,
-            {kind:walking?'walk':a.id===0?'read':'talk',step:walking?Math.round(Math.sin(t*13+a.index)*3):0,beat:Math.floor(t*2+a.index)%4});
+            {kind:walking?'walk':a.id===0?'read':'talk',dx:a.dx,dy:a.dy,gesture:a.wave?'揮手':'',step:walking?Math.round(Math.sin(t*13+a.index)*3):0,beat:Math.floor(t*2+a.index)%4});
         }
         mark(g,cast,t);
         for(let i=0;i<38;i++){

@@ -153,7 +153,7 @@ function demoCity(tab=0,island=-1){
       ctx.drawImage(backdrop,0,0,800,420);
       for(const a of cityTraffic(world,t)){
         const moving=['out','back'].includes(a.phase);
-        SkyCampus.avatar(ctx,a.look,a.x,a.y,.85,a.face||1,{kind:moving?'walk':'talk',step:Math.round(Math.sin(t*12)*3),beat:Math.floor(t*2)%4});
+        SkyCampus.avatar(ctx,a.look,a.x,a.y,.85,a.face||1,{kind:moving?'walk':'talk',dx:a.dx,dy:a.dy,step:Math.round(Math.sin(t*12)*3),beat:Math.floor(t*2)%4});
       }
     };
     body.insertAdjacentHTML('beforeend','<p>完成班務累積資源，全班投票決定下一項建設。點選島名參觀活動。</p>');

@@ -390,3 +390,49 @@ test('festival airborne phase has a rotating outdoor host, closes the canopy bef
    if(pose.open>0)assert.ok(pose.height>0);
  }
 });
+
+test('Avatar 3.0 follows all eight headings, including doorways and turns',()=>{
+ const portrait=vm.runInNewContext(readFileSync(new URL('../sky-avatar.js',import.meta.url),'utf8')+'\nSkyPortrait');
+ for(let i=0;i<8;i++){
+   const angle=i*Math.PI/4;
+   assert.equal(portrait.heading(Math.cos(angle),Math.sin(angle)),i);
+   assert.equal(portrait.heading(0,0,i),i);
+ }
+ const places=g.skyAssign({buildings:[0,1,2].map(id=>({id,date:'built'})),avatars:Array(30).fill([]),town:{}},0);
+ const directions=new Set();
+ for(let t=0;t<120;t+=.25)for(const p of places){
+   const a=g.skyTrip(p,t,30);
+   if(a.kind==='walk'&&a.phase!=='inside'&&(a.dx||a.dy))directions.add(portrait.heading(a.dx,a.dy));
+ }
+ assert.equal(directions.size,8);
+});
+
+test('30 pupils rotate through outdoor stations without interrupting indoor visits',()=>{
+ const places=g.skyAssign({buildings:[0,1,2].map(id=>({id,date:'built',level:3})),avatars:Array(30).fill([]),town:{}},0);
+ function scene(t,weather,social=true){
+   const cast=places.map(p=>g.skyTrip(p,t,30));
+   g.skyRecess(cast,t,weather,social);
+   assert.equal(new Set(cast.map(a=>a.index)).size,30);
+   assert.ok(cast.every(a=>!a.phase||!a.gesture));
+   return cast;
+ }
+ const dry=scene(0,'晴天');
+ assert.ok(dry.some(a=>a.gesture==='跳繩'&&a.jump>0));
+ assert.ok(dry.some(a=>a.gesture==='踢毽'));
+ assert.ok(dry.some(a=>a.gesture==='拍照'));
+ assert.ok(dry.some(a=>a.pass&&!a.pass.snow));
+ const rain=scene(0,'雨天');
+ assert.ok(rain.some(a=>a.shared>0));
+ assert.ok(!rain.some(a=>a.jump||a.toss||a.pass));
+ assert.ok(scene(0,'雪天').some(a=>a.pass?.snow));
+ assert.ok(!scene(0,'雪天',false).some(a=>a.gesture));
+ const stages=new Set(),visitors=new Set();
+ for(let t=0;t<160;t++){
+   for(const a of scene(t,'雪天')){
+     if(a.snowman!==undefined)stages.add(a.snowman);
+     if(a.station&&a.phase==='inside')visitors.add(a.index);
+   }
+ }
+ assert.equal(stages.size,4);
+ assert.equal(visitors.size,6);
+});

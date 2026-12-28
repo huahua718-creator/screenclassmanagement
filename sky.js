@@ -7,15 +7,15 @@ function skyClassTime(slot){
 function skyPlaces(count,built=[]){
   const garden=built.includes(0),library=built.includes(1);
   const places=[];
-  function put(kind,x,y,face=1,range=0){
-    places.push({kind,x,y,face,range,phase:places.length*2.39996});
+  function put(kind,x,y,face=1,range=0,station){
+    places.push({kind,x,y,face,range,station,phase:places.length*2.39996});
   }
-  function pair(kind,x,y,gap=78){
-    put(kind,x,y,1);put(kind,x+gap,y+3,-1);
+  function pair(kind,x,y,gap=78,station){
+    put(kind,x,y,1,0,station);put(kind,x+gap,y+3,-1,0,station);
   }
   // Small classes get a walking route first, then complete activity groups.
   put('walk',682,606,1,35);
-  pair('talk',421,571);
+  pair('talk',421,571,78,'friends');
   pair('read',454,751,95);
   if(count>=9){
     put('ball',1116,475,1,20);put('ball',1195,450,1,16);
@@ -26,10 +26,10 @@ function skyPlaces(count,built=[]){
   pair('read',garden?301:152,garden?703:662,84);
   pair('talk',729,808,90);
   places.slice(-2).forEach(p=>p.gardenSeat=true);
-  pair('talk',1113,706);
+  pair('talk',1113,706,78,'photo');
   put('walk',938,507,1,30);
   put('walk',library?1121:1162,589,-1,library?19:50);
-  put('walk',978,778,1,8);
+  put('walk',978,778,1,8,'rope');
   put('walk',571,635,-1,20);
   put('walk',945,650,1,31);
   places.at(-1).gardenWalk=true;
@@ -40,7 +40,7 @@ function skyPlaces(count,built=[]){
   put('walk',769,616,-1,10);
   put('walk',581,518,1,19);
   put('walk',garden?899:348,garden?784:735,-1,garden?12:28);
-  put('walk',628,777,-1,19);
+  put('walk',628,777,-1,19,'shuttle');
   // For larger rosters add short paths in the largest remaining gaps.
   for(let j=places.length;j<count;j++){
     let best=-1,point;
@@ -74,7 +74,9 @@ function skyPose(p,t,count){
   const face=walking&&range?(Math.cos(angle)>0?1:-1):p.face;
   const step=range?Math.round(3*Math.sin((x-p.x)*.19)*Math.min(1,Math.abs(velocity)*1.7)):0;
   const blink=(t+phase)%4.3<.13;
-  return {x,y,size,face,kind,step,blink,beat:Math.floor(t*1.5+phase)%4};
+  const dx=walking&&range?range*velocity*stop:0;
+  const dy=dx?12*Math.cos(phase+t*speed*2):0;
+  return {x,y,size,face,kind,step,blink,dx,dy,beat:Math.floor(t*1.5+phase)%4};
 }
 // Closed play: two dribbles, pass, jump shot, bounce, rebound and return.
 function skyBall(players,t){
@@ -136,6 +138,7 @@ function skyAssign(world,offset){
   const assigned=new Set(places.map(p=>p.index));
   const rest=people.filter(p=>!assigned.has(p.index));
   for(const place of available)Object.assign(place,rest.shift());
+  if(world.town)for(const p of places)if(p.station)p.club=true;
   if(built.length){
     // Reserve one rotating plaza role during festival season so the landing
     // never interrupts an indoor visit, even with all buildings at capacity.
@@ -166,10 +169,10 @@ function skyTrip(p,t,n){
     const u=t%14;
     if(u<10){
       pose.x+=48*Math.sin(u*Math.PI/5);pose.kind='walk';
-      pose.face=Math.cos(u*Math.PI/5)>0?1:-1;pose.step=Math.round(3*Math.sin(t*12+p.pair));
+      pose.dx=48*Math.cos(u*Math.PI/5);pose.dy=0;pose.face=pose.dx>0?1:-1;pose.step=Math.round(3*Math.sin(t*12+p.pair));
     }
   }
-  const actor={...pose,index:p.index,look:p.look};
+  const actor={...pose,index:p.index,look:p.look,station:p.station};
   const sit=()=>{
     if(p.bench){actor.kind=Math.floor(t/6+p.index)%3===0?'read':'sit';actor.bench=true}
     return actor;
@@ -178,7 +181,7 @@ function skyTrip(p,t,n){
   const {id,chair,group,groups}=p.visit;
   const period=32*groups;
   // Leave the first visit slot vacant so garden activities span a full trip.
-  const cycle=p.bench||p.petWalk||p.stroll?period*2:period;
+  const cycle=p.bench||p.petWalk||p.stroll||p.club?period*2:period;
   const u=(t+13+id*3-chair*1.4-group*32+period+cycle)%cycle;
   if(u>=28)return sit();
   const [dx,dy]=skyPlots[id];
@@ -192,9 +195,52 @@ function skyTrip(p,t,n){
   const i=k<.66?0:k<.88?1:2;
   const f=(k-[0,.66,.88][i])/[.66,.22,.12][i];
   const [x,y]=points[i],[x2,y2]=points[i+1];
+  const sign=u<6?1:-1;
+  const pace=Math.hypot(x2-x,y2-y)/(6*[.66,.22,.12][i])>96?'run':'walk';
   return {...actor,x:x+(x2-x)*f,y:y+(y2-y)*f,kind:'walk',
-    face:(x2>=x?1:-1)*(u<6?1:-1),step:Math.round(3*Math.sin(18*t)),
+    dx:(x2-x)*sign,dy:(y2-y)*sign,pace,
+    face:(x2>=x?1:-1)*(u<6?1:-1),step:Math.round(3*Math.sin((pace==='run'?16:10)*t)),
     size:home.size*(1-.45*k),alpha:Math.min(1,(1-k)*10)};
+}
+// Outdoor props belong to this frame only. Students on trips keep their seats.
+function skyRecess(cast,t,weather,social){
+  const rain=weather==='雨天',snow=weather==='雪天';
+  const pairs={friends:[],photo:[]};
+  for(const a of cast){
+    if(!a.station||a.phase||a.air||a.bench)continue;
+    if(pairs[a.station]){pairs[a.station].push(a);continue}
+    if(rain||snow)continue;
+    if(a.station==='rope'){
+      a.gesture='跳繩';a.face=1;a.step=0;
+      a.swing=Math.cos(t*7);
+      a.jump=Math.max(0,a.swing)*10*a.size;
+      a.y-=a.jump;
+    }else if(a.station==='shuttle'){
+      a.toss=(t*1.25)%1;a.step=0;
+      a.gesture='踢毽';a.face=-1;
+      a.beat=a.toss<.14||a.toss>.92?0:1;
+    }
+  }
+  if(!social)return;
+  for(const [name,group] of Object.entries(pairs)){
+    if(group.length!==2)continue;
+    const [a,b]=group;
+    a.face=1;b.face=-1;
+    const u=(t+(name==='photo'?6:0))%12;
+    if(rain){
+      a.gesture='撐傘';a.shared=(b.x-a.x)/a.size;
+      b.gesture='比讚';
+    }else if(snow&&name==='friends'){
+      a.gesture=b.gesture='堆雪';a.snowman=Math.floor(u/3);
+    }else if(snow||u>=6){
+      const v=(u-6)/1.5+4,from=Math.floor(v)%2?b:a,to=from===a?b:a;
+      from.gesture='揮手';to.gesture='接球';
+      from.pass={k:v%1,snow,distance:Math.abs(a.x-b.x)/from.size};
+    }else{
+      a.gesture='拍照';a.flash=u%3>2.72;
+      b.gesture=u<3?'比讚':'歡呼';
+    }
+  }
 }
 // Launch on a gust, flare the canopy, then ease into a feet-first landing.
 function skyFlight(t){
@@ -302,7 +348,7 @@ function createSkyCampus(){
   const scene=el('skyScene'),panel=el('skyDialog');
   const guide=document.createElement('button');guide.id='skyGuide';guide.hidden=true;
   el('skyPeriod').after(guide);
-  let climate={},social=false,guideTab='';
+  let preview=null,climate={},social=false,guideTab='';
   guide.onclick=()=>campusDesk(true,guideTab);
   function atmosphere(t){
     const rain=climate.weather==='雨天',snow=climate.weather==='雪天';
@@ -322,6 +368,50 @@ function createSkyCampus(){
       }
     }
   }
+  function recessProps(a){
+    const {size,x,y,face}=a;
+    ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size*face,size);
+    const r=pixel(ctx);
+    function orb(x,y,d,c){
+      for(let j=-d;j<=d;j++){
+        const w=Math.round(Math.sqrt(d*d-j*j));
+        r(x-w,y+j,2*w+1,1,j>d*.5?'#98cedf':c);
+      }
+    }
+    if(a.swing!==undefined){
+      for(let j=-22;j<=22;j++){
+        const h=-27+(a.swing>0?33:46)*a.swing*Math.sqrt(1-(j/22)**2);
+        r(j-1,h-1,3,3,'#983355');r(j,h,1,1,'#ffe678');
+      }
+      for(const s of [-1,1])r(s*20-3,-29,6,3,'#36e9d4');
+    }
+    if(a.toss!==undefined){
+      const u=a.toss,h=-14-4*u*(1-u)*61;
+      r(13,h,7,4,ink);r(14,h,5,2,'#ffcc30');
+      r(15,h-9,3,9,'#ed345a');r(12,h-8,3,5,'#fff');r(18,h-11,3,7,'#32ead8');
+    }
+    if(a.gesture==='拍照'){
+      r(1,-46,15,10,ink);r(3,-45,11,3,'#82c5db');r(6,-44,7,7,'#fff');r(7,-43,5,5,'#344579');
+      if(a.flash){r(17,-55,3,17,'#fff');r(10,-48,17,3,'#fff');r(15,-50,7,7,'#fff6a8')}
+    }
+    if(a.pass){
+      const {k,snow,distance}=a.pass;
+      const px=15+(distance-30)*k,py=-42-110*k*(1-k);
+      orb(px,py,5,snow?'#fff':'#ffae30');
+      if(!snow){r(px-4,py-1,9,2,'#f45e40');r(px-1,py-4,2,9,'#fff4ad')}
+    }
+    if(a.snowman!==undefined){
+      ctx.translate(22,0);
+      orb(0,-11,12,'#fff');
+      if(a.snowman>0)orb(0,-29,9,'#fff');
+      if(a.snowman>1){
+        r(-5,-32,2,3,ink);r(3,-32,2,3,ink);r(-1,-28,7,2,'#fe8130');
+        r(-9,-23,18,4,'#de3555');r(4,-20,4,9,'#be2554');
+      }
+      if(a.snowman===3){r(-7,-44,14,8,'#305794');r(-10,-38,20,3,'#487ec5');orb(0,-45,3,'#ffd75a')}
+    }
+    ctx.restore();
+  }
   function umbrella(a){
     const {x,y,size,face,index}=a;
     ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size*face,size);
@@ -330,6 +420,7 @@ function createSkyCampus(){
     r(14,-78,3,50,ink);r(15,-73,1,43,'#c4edfb');
     r(14,-28,6,3,ink);r(18,-31,2,4,ink);
     r(13,-33,5,4,'#ffdbb6');
+    if(a.shared){ctx.translate(a.shared/2-7,0);ctx.scale(1.8,1)}
     r(3,-86,3,5,ink);
     for(const outline of [true,false])for(let j=-13;j<=13;j++){
       const h=Math.round(Math.sqrt(1-(j/14)**2)*13);
@@ -670,6 +761,7 @@ function createSkyCampus(){
     }
     const ball=skyBall(players,animTime);
     fly(animTime);
+    if(animTime>=pet.until)skyRecess(cast,animTime,climate.weather,social);
     for(const a of cast.filter(a=>a.phase!=='inside').sort((a,b)=>a.y-b.y)){
       ctx.globalAlpha=a.alpha??1;
       const {x,y,size,look,face,kind}=a;
@@ -681,7 +773,7 @@ function createSkyCampus(){
       const wet=climate.weather==='雨天'&&!a.phase&&kind==='walk'&&!a.bench;
       if(wet&&Math.abs(a.step)>=2)puddle(a);
       if(wet&&!a.gesture)a.gesture='撐傘';
-      ctx.fillStyle='#34274a46';ctx.beginPath();ctx.ellipse(x+3,y,12*size,3*size,0,0,7);ctx.fill();
+      ctx.fillStyle='#34274a46';ctx.beginPath();ctx.ellipse(x+3,y+(a.jump||0),12*size,3*size,0,0,7);ctx.fill();
       if(kind==='read'&&!a.bench){
         ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(size,size);
         const plank=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
@@ -693,8 +785,9 @@ function createSkyCampus(){
       }
       avatar(ctx,look,x,y,size*2,face,a);
       if(a.gesture==='撐傘')umbrella(a);
+      if(a.station&&!a.phase)recessProps(a);
       if(climate.weather==='雪天'&&!a.phase){ctx.fillStyle=a.index%2?'#cf4255':'#087976';ctx.fillRect(x-size*10,y-size*35,size*20,7);ctx.fillRect(x+size*5,y-size*35,7,22)}
-      if((kind==='talk'||kind==='sit')&&a.beat===0&&face===1){
+      if(!a.gesture&&(kind==='talk'||kind==='sit')&&a.beat===0&&face===1){
         ctx.save();ctx.translate(Math.round(x),Math.round(y-size*65));ctx.scale(2,2);
         ctx.fillStyle=ink;ctx.fillRect(5,-13,23,12);ctx.fillRect(9,-2,4,4);
         ctx.fillStyle='#fffdf0';ctx.fillRect(6,-12,21,10);ctx.fillRect(10,-3,2,4);
@@ -770,7 +863,22 @@ function createSkyCampus(){
     }
     d.showModal();
   }
+  function previewDay(weather){
+    preview=weather?{weather,until:Date.now()+45000}:null;
+
+    if(lastDay){
+      climate={...lastDay,...(preview?{weather:preview.weather}:{})};
+      scene.dataset.weather=climate.weather;
+      render(0);
+    }
+  }
+  let lastDay;
   el('skyMore').onclick=()=>dialog('工具箱',[
+    ['青春日常 · 天氣預覽',()=>dialog('天氣預覽 · 45 秒後自動恢復',[
+      ['晴天 · 跳繩、踢毽與合照',()=>previewDay('晴天')],
+      ['雨天 · 共傘與水花',()=>previewDay('雨天')],
+      ['雪天 · 堆雪人與傳雪球',()=>previewDay('雪天')],
+      ['恢復班級天氣',()=>previewDay(null)]])],
     ...(world?.town?.flag?[['班旗票選',()=>campusDesk(true,'班旗票選')]]:[]),
     ...(civicActive(world,5)?[['重播流星慶典與滑降',()=>celebrate(world.city?.events.find(e=>e[3]==='任務')?.[1]||'全班一起加油')]]:[]),
     ...(world?.town?[['班級提案與投票',()=>campusDesk(true,'班級提案')]]:[]),
@@ -984,9 +1092,11 @@ function createSkyCampus(){
         const msg=tip.title+'　›　'+tip.detail+'\n'+tip.note;
         if(guide.textContent!==msg)guide.textContent=msg;
       }
-      climate=citySky(day,state.today,time);social=day.social;
+      lastDay=citySky(day,state.today,time);
+      if(preview&&Date.now()>=preview.until)preview=null;
+      climate=preview?{...lastDay,weather:preview.weather}:lastDay;social=day.social;
       scene.dataset.phase=climate.phase;scene.dataset.weather=climate.weather;
-      el('skyDate').textContent+='　'+[climate.phase,climate.weather].filter(k=>k&&k!=='關閉').join(' · ');
+      el('skyDate').textContent+='　'+[climate.phase,climate.weather,preview?'預覽':''].filter(k=>k&&k!=='關閉').join(' · ');
     }
     el('skyPeriod').textContent=[current?.name||(next?'下課時間':'自由時間'),next&&'下一節 '+(next.subject||next.name)].filter(Boolean).join(' · ')+((hint||next?.note)?'\n'+(hint||next.note):'');
     const note=el('homeTasks').querySelector(window.inV4Trial?'p:last-child':'p')?.lastChild?.textContent||el('homeTasks').textContent;
