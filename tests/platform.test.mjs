@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign,createHash} from 'node:crypto';
-import {handle,ownerSession} from '../api/platform.mjs';
+import {handle,ownerSession,fetchCount} from '../api/platform.mjs';
 
 test('Google identity requires the owner, app audience, valid signature and a recent login',async()=>{
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -24,7 +24,7 @@ const post=body=>new Request('https://example.test/api/platform',{method:'POST',
 test('public may read only the bulletin and unauthorized operations do not touch Redis',async()=>{
   let requests=[];
   const store=async c=>{requests.push(c);return '測試'};
-  for(const action of ['read','daily','directory','notice','trials'])
+  for(const action of ['read','daily','directory','syncDirectory','notice','trials'])
     assert.equal((await handle(post({action}),store)).status,401);
   assert.equal(requests.length,0);
   const r=await handle(new Request('https://example.test/api/platform'),store);
@@ -53,4 +53,29 @@ test('admin settings validate bounds before writing',async()=>{
   assert.equal(await save({action:'daily',limit:0}),200);
   assert.equal(await save({action:'notice',text:'下課見'}),200);
   assert.deepEqual(calls,[['SET','screen:ops:daily','0'],['SET','screen:ops:notice','下課見']]);
+});
+
+test('only owner can sync, stale cache is labelled and manual updates are disabled',async()=>{
+  const rows=new Map();
+  const store=async ([command,k,v])=>command==='SET'?rows.set(k,v):rows.get(k);
+  const load=async()=>({time:Date.now(),count:0});
+  const sync=async fn=>(await handle(post({action:'syncDirectory'}),store,()=>true,fn)).json();
+  const fail=async()=>{throw Error('unavailable')};
+  assert.equal((await sync(fail)).directory,null);
+  const result=await sync(load);
+  assert.equal(result.directory.count,0);
+  assert.deepEqual((await sync(fail)).directory,{...result.directory,stale:true});
+  assert.equal((await handle(post({action:'directory',count:50}),store,()=>true)).status,400);
+});
+test('only aggregate passes through and redirect cannot forward credentials',async()=>{
+  let calls=0;
+  const time=Date.now();
+  const value=await fetchCount('test',async(url,opts)=>{
+    if(++calls===1)return Response.redirect('https://script.googleusercontent.com/macros/echo?k=1');
+    assert.equal(opts.body,undefined);
+    return Response.json({success:true,time,count:8,codes:['excluded']});
+  });
+  assert.deepEqual(value,{time,count:8});
+  await assert.rejects(fetchCount('test',async()=>Response.redirect('https://example.org/macros/echo')));
+  await assert.rejects(fetchCount('test',async()=>Response.json({success:false,count:0,time})));
 });

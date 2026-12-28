@@ -24,7 +24,7 @@
 <div class="row"><h1>營運總覽</h1><button id="refresh">重新整理</button></div>
 <p id="time"></p>
 <div class="tiles">
-<article><span>正式班登記</span><b id="total">—</b><small id="asof">尚未同步名錄</small></article>
+<article><span>正式班登記</span><b id="total">—</b><small id="asof">正在讀取名錄</small></article>
 <article><span>今日同步班級</span><b id="active">—</b><small>正式班大屏回報</small></article>
 <article><span>有效試用班</span><b id="trials">—</b><small id="trialNote">七天內尚未到期</small></article>
 <article><span>今日備援請求</span><b id="usage">—</b><small id="rate"></small></article>
@@ -46,10 +46,9 @@
 <p>公告對所有大屏公開，請勿包含學生資料。已開啟的頁面約 15 分鐘內更新。</p>
 <button id="publish">確認發布</button> <button class="quiet" id="remove">撤下公告</button></section>
 </div>
-<section><h2>更新中央名錄統計</h2>
-<p>在「班級系統中央名錄」的 Directory 工作表複製 A 欄，貼到下方。瀏覽器會略過標題和空白列，重複代碼只算一班。只儲存總數與時間，包含測試班。</p>
-<textarea id="codes" rows="3" autocomplete="off" placeholder="只貼 A 欄，請勿貼上部署網址" aria-label="名錄代碼"></textarea>
-<p id="counter"></p><button id="countSave" disabled>更新登記總數</button></section>
+<section><h2>中央名錄自動同步</h2>
+<p>開啟營運總覽時讀取最新登記數，停留在此頁時每 5 分鐘更新。按「重新整理」可立即同步。</p>
+<p>每組有效六碼只計一次，包含已登記的測試班，不含七天試用班。平台只取得總數與同步時間。</p></section>
 </div>
 </main>
 </body></html>

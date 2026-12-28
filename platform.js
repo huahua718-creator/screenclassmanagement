@@ -2,7 +2,7 @@
   const el=id=>document.getElementById(id);
   const say=(id,value)=>el(id).textContent=value;
   const status=s=>say('message',s);
-  let token='',busy=false,count=null,timeout;
+  let token='',busy=false,timeout,checking=false;
   const time=t=>new Date(t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
   const node=(root,tag,text)=>{const n=document.createElement(tag);n.textContent=text;root.append(n);return n};
   async function request(action,params={}){
@@ -15,8 +15,8 @@
   }
   function exit(){
     clearTimeout(timeout);token='';el('desk').hidden=el('exit').hidden=true;el('signin').hidden=false;
-    el('codes').value=el('draft').value='';count=null;
-    el('countSave').disabled=true;say('counter','');say('preview','');
+    el('draft').value='';
+    say('preview','');
     window.google?.accounts.id.disableAutoSelect();status('已登出。');
   }
   async function refresh(){
@@ -24,8 +24,7 @@
     if(!token)return;
     el('desk').hidden=el('exit').hidden=false;el('signin').hidden=true;
     say('time','台灣時間 '+time(d.now)+' 更新');
-    say('total',d.directory?.count??'—');
-    say('asof',d.directory?'名錄快照 '+time(d.directory.time):'尚未同步名錄');
+    renderDirectory(d.directory);
     say('active',d.days[0].count);say('usage',d.used+' / '+d.daily);
     say('rate','本分鐘 '+d.minute+' / 20');
     const pct=d.daily?Math.round(d.used/d.daily*100):100;
@@ -75,16 +74,23 @@
   };
   el('publish').onclick=()=>{const text=el('draft').value.trim();if(confirm('向所有大屏發布這則公告？\n'+text))run('notice',{text})};
   el('remove').onclick=()=>{if(confirm('確定撤下全站公告？'))run('notice',{text:''})};
-  el('codes').oninput=()=>{
-    const rows=el('codes').value.toUpperCase().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-    if(rows[0]==='CODE')rows.shift();
-    count=rows.length&&rows.every(x=>/^[A-Z0-9]{6}$/.test(x))?new Set(rows).size:null;
-    el('countSave').disabled=count===null;
-    say('counter',count===null?'請只貼上六碼欄位。':'去重後 '+count+' 班，僅傳送班級總數。');
-  };
-  el('countSave').onclick=()=>{if(count&&confirm('以 '+count+' 班更新名錄快照？')){
-    run('directory',{count});el('codes').value='';el('countSave').disabled=true;say('counter','');
-  }};
+  function renderDirectory(data){
+    say('total',data?.count??'—');
+    say('asof',data?(data.stale?'暫時無法同步，上次成功 ':'自動同步 ')+time(data.time):'暫時無法取得名錄，請稍後重試');
+    el('asof').classList.toggle('warn',!data||!!data.stale);
+  }
+  async function sync(){
+    if(document.hidden||!token||busy||checking)return;
+    checking=true;
+    const initial=token;
+    try{
+      const r=await request('syncDirectory');
+      if(token===initial&&!busy)renderDirectory(r.directory);
+    }catch{if(token===initial&&!busy)renderDirectory(null)}
+    finally{checking=false}
+  }
+  setInterval(sync,300000);
+  document.addEventListener('visibilitychange',sync);
   el('refresh').onclick=()=>run('read');
   el('exit').onclick=exit;
   window.addEventListener('pagehide',exit);

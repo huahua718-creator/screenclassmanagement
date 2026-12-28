@@ -56,16 +56,47 @@ local out={}
 for i=1,7 do out[i]=redis.call('HLEN',KEYS[i]) end
 local versions=redis.call('HVALS',KEYS[1])
 return {out,versions}`;
-async function overview(store){
+const directoryURL='https://script.google.com/macros/s/AKfycbx797RPiy0twAYZ4msbWMb0THXASuNFf8rgt9pfDKwS47yDKG8QRcBcaSu_VW0T-oo/exec';
+export async function fetchCount(secret,send=fetch){
+  if(!secret)throw Error('Directory unavailable');
+  const signal=AbortSignal.timeout(9500);
+  let res=await send(directoryURL,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'directoryCount',key:secret}),redirect:'manual',signal});
+  if([302,303].includes(res.status)){
+    const target=new URL(res.headers.get('location'));
+    if(target.origin!=='https://script.googleusercontent.com'||target.pathname!=='/macros/echo'||target.username||target.password)throw Error('Redirect');
+    res=await send(target.href,{redirect:'error',signal});
+  }
+  if(!res.ok)throw Error('Directory response');
+  const value=await res.json();
+  if(value.success!==true||!Number.isSafeInteger(value.count)||value.count<0||
+    !Number.isSafeInteger(value.time)||Math.abs(Date.now()-value.time)>120000)throw Error('Invalid count');
+  return {time:value.time,count:value.count};
+}
+async function syncDirectory(store,previous,load){
+  try{
+    const data=await load();
+    try{await store(['SET',key('directory:auto'),JSON.stringify(data)])}catch{}
+    return data;
+  }catch{
+    if(!previous)return null;
+    try{
+      const {time,count}=JSON.parse(previous);
+      if(Number.isSafeInteger(time)&&Number.isSafeInteger(count)&&count>=0)return {time,count,stale:true};
+    }catch{}
+    return null;
+  }
+}
+async function overview(store,load){
   const now=Date.now(),days=Array.from({length:7},(_,i)=>day(i));
   const [[count,versions],settings]=await Promise.all([
     store(['EVAL',summary,7,...days.map(d=>key('active:'+d))]),
-    store(['MGET',key('notice'),key('directory'),key('daily'), 'gemini-handwriting:global:day:'+Math.floor(now/86400000),'gemini-handwriting:global:minute:'+Math.floor(now/60000)])
+    store(['MGET',key('notice'),key('directory:auto'),key('daily'), 'gemini-handwriting:global:day:'+Math.floor(now/86400000),'gemini-handwriting:global:minute:'+Math.floor(now/60000)])
   ]);
   const [notice,directory,daily,used,minute]=settings;
   const buckets={latest:0,older:0,unknown:0};
   for(const v of versions)buckets[v===release?'latest':v==='unknown'?'unknown':'older']++;
-  return {now,release,days:days.map((d,i)=>({day:d,count:count[i]})),buckets,notice:notice||'',directory:directory?JSON.parse(directory):null,
+  return {now,release,days:days.map((d,i)=>({day:d,count:count[i]})),buckets,notice:notice||'',directory:await syncDirectory(store,directory,load),
     daily:daily===null?100:Number(daily),used:Number(used||0),minute:Number(minute||0)};
 }
 async function countTrials(store){
@@ -79,7 +110,7 @@ async function countTrials(store){
   }
   return {count:seen.size,partial:true};
 }
-export async function handle(req,store=redis,authenticate=ownerSession){
+export async function handle(req,store=redis,authenticate=ownerSession,load=()=>fetchCount(process.env.DIRECTORY_COUNT_KEY)){
   try{
     if(req.method==='GET')return reply({notice:await store(['GET',key('notice')])||''},200,'public, max-age=60, s-maxage=300');
     if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))return reply({},405);
@@ -101,7 +132,8 @@ export async function handle(req,store=redis,authenticate=ownerSession){
     const token=/^Bearer (\S+)$/.exec(req.headers.get('authorization')||'')?.[1];
     if(!await authenticate(token))return reply({error:'請以平台管理者 Google 帳號登入'},401);
     switch(body?.action){
-      case 'read':return reply(await overview(store));
+      case 'read':return reply(await overview(store,load));
+      case 'syncDirectory':return reply({directory:await syncDirectory(store,await store(['GET',key('directory:auto')]),load)});
       case 'trials':return reply(await countTrials(store));
       case 'notice':
         if(typeof body.text!=='string'||body.text.length>100||/[<>\x00-\x1f]/.test(body.text))return reply({},400);
@@ -109,9 +141,6 @@ export async function handle(req,store=redis,authenticate=ownerSession){
       case 'daily':
         if(!Number.isInteger(body.limit)||body.limit<0||body.limit>1000)return reply({},400);
         await store(['SET',key('daily'),String(body.limit)]);break;
-      case 'directory':
-        if(!Number.isSafeInteger(body.count)||body.count<0||body.count>1000000)return reply({},400);
-        await store(['SET',key('directory'),JSON.stringify({count:body.count,time:Date.now()})]);break;
       default:return reply({},400);
     }
     return reply({saved:true});

@@ -151,6 +151,7 @@ function doPost(e) {
       payload = e.parameter;
     }
 
+    if(payload.action==='directoryCount')return jsonOutput(directoryCount_(payload.key));
     const rawUrl = payload.gasUrl || payload.url || "";
     const gasUrl = String(rawUrl).trim();
 
@@ -204,4 +205,18 @@ function doPost(e) {
       error: `中央名錄註冊異常: ${err.toString()}`
     });
   }
+}
+
+// The private key lives only in Vercel Production. Keep just its SHA-256 verifier here.
+function directoryCount_(key) {
+  if(typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key))return {success:false};
+  const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,key)
+    .map(b=>(b&255).toString(16).padStart(2,'0')).join('');
+  if(hash!=='35f0867223f76fc6d139793ef73e36ffe2321286bec365e858a5b25fad335f00')return {success:false};
+  const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  if(!sheet||sheet.getRange(1,1).getDisplayValue().trim()!=='Code')return {success:false};
+  const size=sheet.getLastRow()-1;
+  const rows=size>0?sheet.getRange(2,1,size,1).getDisplayValues():[];
+  const codes=new Set(rows.map(([code])=>code.trim().toUpperCase()).filter(code=>/^[A-Z0-9]{6}$/.test(code)));
+  return {success:true,count:codes.size,time:Date.now()};
 }
