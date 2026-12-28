@@ -118,7 +118,7 @@ function trialPair(){
   const body=trialDialog('V4 試用班 · 裝置配對');
   const pass=JSON.parse(sessionStorage.getItem('trialPass:'+trialId)||'null');
   body.innerHTML=`<p>用手機掃碼進入同一班。通行碼需另行輸入，請勿公開連結或填寫真實個資。</p>
-   <div class="trialLinks"></div><p>學生體驗　01–30 號，密碼 1234</p>
+   <div class="trialLinks"></div><p>初始學生 01–30 號，密碼 1234。異動後請使用新登入卡。</p>
    <p>班長可調課與安排值日，學藝股長可收作業和確認補交。教師可在管理中心修改幹部名冊。</p>
    <div id="trialSecrets"></div><p id="trialEnd"></p>`;
   for(const [role,title] of [['teacher','教師手機端'],['screen','大屏']]){

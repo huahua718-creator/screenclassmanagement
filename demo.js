@@ -1,7 +1,7 @@
 function demoLottery(){
   lotteryStudentsPool=sampleNames.map((name,i)=>{
     const id=String(i+1).padStart(2,'0');
-    return {id,name,photoUrl:'',seatPos:`第 ${Math.floor(i/6)+1} 排 第 ${i%6+1} 列`,isDrawn:lotteryDrawnSet.has(id)};
+    return {id,name,look:sampleLooks[i],photoUrl:'',seatPos:`第 ${Math.floor(i/6)+1} 排 第 ${i%6+1} 列`,isDrawn:lotteryDrawnSet.has(id)};
   });
   document.getElementById('lotteryClassTag').textContent='七年三班 · 範例姓名';
   updateLotteryCounts();

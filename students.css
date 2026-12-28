@@ -1,0 +1,34 @@
+.studentCenter{color:#183650;line-height:1.5;overflow-wrap:anywhere;font-size:clamp(16px,1.2vw,22px)}
+.studentCenter .scMessage{color:#94431a;margin:8px 0;font-weight:700}
+.scHead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:18px 20px;border-radius:18px;background:linear-gradient(125deg,#123351,#06766c);color:#fff}
+.scHead strong{font-size:1.38em}
+.scHead span{padding:4px 9px;background:#ffffff20;border-radius:25px}
+.scHead small{flex-basis:100%}
+.studentCenter p{margin:8px 0}
+.studentCenter label{display:block;font-size:.9em;font-weight:bold;margin:8px 0}
+.studentCenter :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;max-width:100%;min-width:0;margin:4px 0;padding:11px;font:inherit;background:white;color:#142e47;border:1px solid #acbfcd;border-radius:10px}
+.studentCenter textarea{font-size:16px;line-height:1.5}
+.studentCenter button{margin:4px 3px 4px 0;white-space:normal}
+.scActions,.scFields{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.scFields label{min-width:0;flex:1}
+.scFields label:first-child{flex:0 0 26%}
+.scGrid,.scCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(135px,100%),1fr));gap:9px;margin:14px 0}
+.studentCenter .scGrid>*{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;background:white;border:1px solid #cddde6;border-radius:15px;min-width:0;padding:10px 4px;text-align:center;color:#143454;margin:0}
+.studentCenter .scGrid button:hover{border-color:#007465;background:#ebfbf5}
+.studentCenter .scGrid [hidden]{display:none}
+.scGrid img,.scArt img{width:auto;height:88px;aspect-ratio:48/68;object-fit:contain;image-rendering:pixelated}
+.scGrid small{color:#09695f}
+.scArt{display:grid;grid-template-columns:37% 1fr;align-items:center;gap:14px;padding:14px;border-radius:18px;background:#e0f2f4}
+.scArt img{width:100%;height:auto;max-height:300px}
+.studentCenter details{padding:14px;margin-top:12px;border-radius:12px;background:#e7edf4}
+.studentCenter summary{font-weight:700;cursor:pointer}
+.studentCenter .scCodes{background:#fff2d9;border-radius:14px;padding:12px}
+.scCards{max-height:35vh;overflow:auto}
+.scCards div{border:1px dashed #ad7438;padding:8px}
+@media(max-width:620px){
+  .scGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .studentCenter .scGrid b{font-size:14px}
+  .studentCenter .scActions button{flex:1 0 44%;font-size:15px;padding:10px 4px}
+  .scArt img{align-self:start;position:sticky;top:75px}
+  .scGrid img{height:76px}
+}

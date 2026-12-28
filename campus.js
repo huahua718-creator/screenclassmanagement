@@ -313,6 +313,16 @@ function campusDesk(student=false,initial=''){
     const home=tabs[0][0];
     if(data.hub&&typeof renderClassHub==='function'){
       const go=k=>{active=k;draw();box.scrollTop=0};
+      if(data.teacher&&data.hub.studentCenter)tabs.push(['學生管理中心',()=>StudentCenter.open(body,async extra=>{
+        if(!box.open||!data?.teacher)throw Error('請重新登入');
+        idle();
+        const response=await callGAS('studentCenter',{...auth,...extra});
+        if(response?.success&&response.version&&box.open){
+          data.hub.seats=response.rows.filter(r=>!r.inactive&&r.name).map(r=>r.id);
+          if(extra.cmd!=='read')dirty=true;
+        }
+        return response;
+      })]);
       const names=[...(data.teacher?['管理中心']:[]),'班級議會','自治專案','成長故事'];
       tabs.unshift(...names.map(name=>[name,()=>renderClassHub({name,data,body,box,run,go,node,button})]));
     }

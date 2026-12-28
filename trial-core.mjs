@@ -70,7 +70,7 @@ function rules(state){
       DigestAlgorithm:{SHA_256:'SHA-256'},computeDigest:(_,v)=>createHash('sha256').update(v).digest(),base64EncodeWebSafe:b=>b.toString('base64url')},
     studentLogin:({seatNo,pwd})=>{
       const row=s.Students.slice(2).find(r=>r[0]===ctx.campusSeat_(seatNo));
-      if(!row||pwd!=='1234')return {success:false};
+      if(!row?.[1]||String(pwd)!==String(row[2]??'1234'))return {success:false};
       return {success:true,studentNo:row[0],studentName:row[1]};
     },
     clearMissing:(no,title)=>{
@@ -125,18 +125,22 @@ export function createTrial(name){
   return {state,passwords};
 }
 
-const plannerActions=new Set(['getClassPlanner','changeClassPlanner','changeRoutine','campusDesk','homeworkList','homeworkCreate','homeworkSave','markSingleStudentCompleted']);
+const plannerActions=new Set(['studentCenter','getClassPlanner','changeClassPlanner','changeRoutine','campusDesk','homeworkList','homeworkCreate','homeworkSave','markSingleStudentCompleted']);
 export function applyTrial(state,input){
   if(state.expires<=Date.now())throw Error('試用到期');
   const s=state.sheets, r=rules(state),today=taipei().slice(0,10);
   const {action}=input;
   if(plannerActions.has(action)){
     if(action==='markSingleStudentCompleted'&&String(input.itemTitle).startsWith('【收件】'))throw Error('請由作業收取確認補交');
-    return r.classPlanner_(input);
+    const result=r.classPlanner_(input);
+    if(action==='studentCenter'&&input.cmd==='move'&&state.order)
+      state.order=state.order.map(n=>n===r.dataSeat_(input.id)?r.dataSeat_(input.to):n);
+    return result;
   }
   const missing=s.Missing_Items.slice(1).filter(row=>row[4]==='未繳');
   const records=s.All_Records.slice(1).map(([,created,type,range,date,source])=>({created,type,range,date,source}));
-  const roster=s.Students.slice(2).map(([id,name])=>({id,name}));
+  const portrait=r.rosterLooks_(r.book);
+  const roster=s.Students.slice(2).filter(row=>row[0]&&row[1]).map(([id,name])=>({id,name,look:portrait(id)}));
   switch(action){
     case 'getClassTitle':return s.Students[0][0];
     case 'getStudentData':return {success:true,className:s.Students[0][0],students:roster};
@@ -181,7 +185,7 @@ export function applyTrial(state,input){
         [order[from],order[to]]=[order[to],order[from]];
         state.order=order;
       }
-      return order.map(no=>({no,name:roster.find(x=>x.id===no).name,look:r.skyStudent_(r.book,no)}));
+      return order.map(no=>({no,name:roster.find(x=>x.id===no).name,look:portrait(no)}));
     }
     case 'trialNotice':{
       if(r.plannerAuthorize_(r.book.getSheetByName('班務權限'),{action:'trialAdmin',pass:input.pass})!=='教師')throw Error('僅限教師');

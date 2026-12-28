@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.27.3';
+const CLASS_RELEASE_ = '2026.12.28.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -258,7 +258,7 @@ function doPost(e) {
     const action = data.action;
     let result = {};
 
-    if(action==='campusDesk') result=classPlanner_(data);
+    if(action==='campusDesk'||action==='studentCenter') result=classPlanner_(data);
     else if(action==='classPresence'){
       const day=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
       result={success:true,absent:presence_(campusRead_(getClassSpreadsheet(),'出缺席紀錄',6),day).absent};
@@ -414,7 +414,7 @@ function validateStudentLogin(data) {
     // 1. 先比對座號 (轉數字比對，相容 3 與 03)
     if (!isNaN(rowSeatNum) && rowSeatNum === inputSeatNum) {
       // 2. 再比對密碼
-      if (sheetPwd === inputPwd) {
+      if (studentName && sheetPwd && sheetPwd === inputPwd) {
         return {
           success: true,
           studentNo: String(rowSeatNum).padStart(2, '0'), // 回傳標準化兩位數座號 (如 "03")
@@ -903,10 +903,12 @@ function getStudentData() {
 
   const values = sheet.getRange(3, 1, lastRow - 2, 2).getValues();
 
+  const portrait=rosterLooks_(ss);
   const students = values
     .filter(row => row[0] !== '' && row[1] !== '')
     .map(row => ({
       id: String(row[0]).trim(),
+      look: portrait(row[0]),
       name: String(row[1]).trim()
     }));
 
@@ -1320,7 +1322,7 @@ function classPlanner_(input, boundBook) {
       s.getRange('A2:B').setNumberFormat('yyyy-mm-dd');
       s.getRange('A1').setNote('單日只填起始日，連假可填含首尾的日期區間。例 2027-02-01');
     });
-    if(boundBook || ['getClassPlanner','campusDesk'].includes(input.action) || input.action.startsWith('homework')) homeworkTabs_(tab);
+    if(boundBook || ['getClassPlanner','campusDesk','studentCenter'].includes(input.action) || input.action.startsWith('homework')) homeworkTabs_(tab);
     if(input.action==='markSingleStudentCompleted'){
       if(String(input.itemTitle).startsWith('【收件】')) throw Error('請從「收作業」登記補交，保留操作紀錄');
       if(officerRows_(permissions).length){
@@ -1330,6 +1332,13 @@ function classPlanner_(input, boundBook) {
       return markSingleStudentCompleted(input.studentNo,input.itemTitle);
     }
     if(input.action.startsWith('homework')) return homework_(ss,permissions,input,today);
+    if(input.action==='studentCenter'){
+      if(plannerAuthorize_(permissions,input)!=='教師')throw Error('僅限教師管理名冊');
+      routineTabs_(tab);
+      campusTabs_(tab,ss);
+      tab('轉出名冊',['座號','姓名','時間'],()=>{});
+      return studentCenter_(ss,input,today);
+    }
     const routineRead=['getClassPlanner','changeRoutine','campusDesk'].includes(input.action);
     const role=routineRead?'':plannerAuthorize_(permissions,input);
     if(input.action==='unlockStudentPhotos') return {success:true};
@@ -2045,7 +2054,7 @@ function cityPlan_(rows,history,buildings){
     if(!r||!Number.isSafeInteger(+r[1])||+r[1]<1)throw Error('請確認天空擴建造價 '+name);
     return {cost:+r[1],disabled:r[2]!=='開放'};
   };
-  const built=new Map(history.filter(r=>r[6]==='已落成').map(r=>[r[7],r[9]]));
+  const built=new Map(history.filter(r=>r[6]==='已落成').map(r=>[r[7],r[9],Number(r[8])||0]));
   cityDefaults_().forEach(([name],i)=>{
     const settings=costOf(name);
     if(i<6){
@@ -2741,6 +2750,7 @@ function hubSettings_(c,who,input){
     });
     const isNew=idx===grid.length-1&&add;
     if(name==='Students'){
+      if(!isNew&&!old[1]&&old[0]&&campusRead_(c.ss,'轉出名冊',1).some(r=>r[0]===campusSeat_(old[0])))throw Error('請由學生管理中心辦理復學');
       if(!row[1])throw Error('請填姓名');
       if(isNew){
         const no=dataSeat_(input.values[0]);
@@ -2871,8 +2881,226 @@ function hubDesk_(c,state,who,input,stamp){
     SpreadsheetApp.flush();
     return hubDesk_(c,state,who,{},stamp);
   }
-  return {term,start,growth,seat:seat||'',seats,profile,editor,projects:projects.reverse(),meetings:meetings.reverse(),
+  return {studentCenter:true,term,start,growth,seat:seat||'',seats,profile,editor,projects:projects.reverse(),meetings:meetings.reverse(),
     history:records.filter(r=>r[3]!=='新學期').map(([term,start,date,type,json])=>{
       const x=JSON.parse(json);return {term,start,date,type,growth:x.growth||[],students:x.students,projects:x.projects,meetings:x.meetings,events:x.events,city:x.profile['城市名稱'],built:x.levels.filter(b=>b.tier).length};
     }).reverse()};
+}
+
+// Student center. Keys are canonical seat numbers throughout classroom history.
+function rosterLooks_(ss){
+  const base=new Map(campusRead_(ss,'校園角色',6).map(r=>[campusSeat_(r[0]),r]));
+  const wear=new Map(campusRead_(ss,'校園生活',5).map(r=>[campusSeat_(r[0]),r]));
+  return id=>{
+    const no=campusSeat_(id),look=skyReadLook_(no,base.get(no));
+    const row=wear.get(no);
+    if(row)try{return look.concat(skyWear_(row.slice(1,5).map(Number),Array(9).fill(true)))}catch{}
+    return look;
+  };
+}
+function rosterNumber_(raw){
+  const no=dataSeat_(raw);
+  if(+no>99)throw Error('座號限 01–99');
+  return no;
+}
+function rosterView_(ss){
+  const raw=campusRead_(ss,'Students',3).slice(1),looks=rosterLooks_(ss);
+  const hidden=campusRead_(ss,'轉出名冊',2);
+  const names=new Map(hidden.filter(row=>row[0]).map(([id,name])=>[id,name]));
+  const seen=new Set(),rows=[];
+  raw.forEach(([id,name],i)=>{
+    if(!id&&!name)return;
+    const no=rosterNumber_(id);
+    if(seen.has(no))throw Error('Students 座號重複：'+no);
+    seen.add(no);
+    rows.push({id:no,name:name||names.get(no)||'',inactive:!name&&names.has(no),look:looks(no),row:i+3});
+  });
+  return {rows,version:routineDigest_([raw,hidden,rows])};
+}
+// Stage only changed cells, preflight formulas before writing, and roll back
+// completed ranges on Apps Script failures. Redis adds a whole-workbook CAS.
+function rosterPatch_(){
+  const changes=[];
+  return {
+    write(s,row,col,values){
+      const last=changes[changes.length-1];
+      if(last&&last.s===s&&last.row+last.grid.length===row&&last.col===col&&last.grid[0].length===values.length)last.grid.push(values);
+      else changes.push({s,row,col,grid:[values]});
+    },
+    commit(){
+      for(const item of changes){
+        const range=item.range=item.s.getRange(item.row,item.col,item.grid.length,item.grid[0].length);
+        if(range.getFormulas().flat().some(Boolean))throw Error('異動範圍含公式，請先在試算表確認。');
+        item.old=range.getValues();
+        if(item.grid.flat().some(v=>typeof v==='string'&&v.trim().startsWith('=')))throw Error('不接受公式');
+      }
+      const done=[];
+      try{
+        for(const x of changes){
+          done.push(x);
+          x.range.setNumberFormat('@').setValues(x.grid);
+        }
+        SpreadsheetApp.flush();
+      }catch(err){
+        let failed=false;
+        for(const x of done.reverse())try{x.range.setValues(x.old)}catch{failed=true}
+        if(failed)throw Error('部分資料未能還原，請檢查試算表版本紀錄');
+        throw err;
+      }
+    }
+  };
+}
+function rosterMove_(ss,patch,from,to){
+  const change=v=>v===from?to:v;
+  const single=v=>campusSeat_(v)===from?to:v;
+  const csv=v=>v.split(',').map(change).join(',');
+  const duty=v=>campusSeat_(v)===from?to+(/號$/.test(v)?' 號':''):v;
+  const student=v=>v==='學生'+from?'學生'+to:v;
+  const json=v=>{
+    if(!v)return v;
+    const x=JSON.parse(v);
+    for(const key of ['chair','writer','lead'])if(x[key])x[key]=change(x[key]);
+    for(const key of ['queue','members'])if(x[key])x[key]=x[key].map(change);
+    for(const task of x.tasks||[])task.owner=change(task.owner);
+    return JSON.stringify(x);
+  };
+  const specs={
+    '校園角色':{1:single},'校園生活':{1:single},'休閒偏好':{1:single},
+    '幹部名冊':{14:single},'出缺席紀錄':{2:single},'自主紀錄':{2:single},
+    '作業收取紀錄':{4:single},Missing_Items:{3:single},'班級提案':{3:single,11:csv},
+    '建設票箱':{3:csv},'挑戰票箱':{3:csv},'班旗票選':{5:csv},
+    '班級議會':{5:single,6:single,7:json},'自治專案':{5:single,7:json},
+    '求助與交接':{5:student},'值日輪值':{1:duty},'班務異動':{4:duty,5:duty}
+  };
+  for(const [name,cols] of Object.entries(specs)){
+    const s=ss.getSheetByName(name);
+    classRows_(s,Math.max(...Object.keys(cols))).forEach((row,i)=>{
+      if(name==='班務異動'&&!['順延','代班'].includes(row[2]))return;
+      for(const [col,convert] of Object.entries(cols)){
+        const v=row[col-1];
+        if(convert===single&&campusSeat_(v)===to)throw Error('新座號已有紀錄，請選擇未使用的座號');
+        const next=convert(v);
+        if(next!==v)patch.write(s,i+2,+col,[next]);
+      }
+    });
+  }
+}
+function rosterCity_(ss){
+  const read=(name,n)=>campusRead_(ss,name,n);
+  return {built:read('建設票箱',10).filter(r=>r[6]==='已落成').map(r=>[r[7],r[9]]),
+    buildings:read('校園建設',3).filter(r=>r[2]).map(r=>[r[0],r[2]]),
+    profile:read('城市名片',2),points:read('班務日結',3).reduce((a,r)=>a+(+r[1]||0),0)};
+}
+function rosterImportCity_(ss,patch,city,today){
+  const prior=rosterCity_(ss);
+  if(prior.built.length||prior.buildings.length||prior.points||campusRead_(ss,'建設票箱',7).some(r=>r[2]))throw Error('本班已有建設或點數，請只匯入名冊造型。');
+  const buildings=ss.getSheetByName('校園建設');
+  const found=new Map(city.buildings);
+  classRows_(buildings,3).forEach(([name],i)=>{
+    if(found.has(name))patch.write(buildings,i+2,3,[workDate_(found.get(name))]);
+  });
+  const votes=ss.getSheetByName('建設票箱');
+  const allowed=new Set(cityDefaults_().flatMap(([name],i)=>i<6?[name]:['木造','學院','玻璃','魔法'].map(s=>name+'・'+s)));
+  const seen=new Set(),tiers=civicDefaults_().map(([n])=>n);
+  let row=votes.getLastRow()+1;
+  if(!Array.isArray(city.built)||city.built.length>150)throw Error('建設數量不符');
+  for(const [name,date,cost=0] of city.built){
+    if(seen.has(name)||!allowed.has(name)&&!tiers.some(t=>name.startsWith(t+'・')&&/^[1-9]\d?$/.test(name.slice(t.length+1))))throw Error('請檢查建設清單');
+    if(!Number.isSafeInteger(cost)||cost<0||cost>1000000)throw Error('建設支出不符');
+    seen.add(name);
+    patch.write(votes,row++,1,['轉入-'+Utilities.getUuid(),'[]','','0','0','0','已落成',name,cost,workDate_(date),date,'[]']);
+  }
+  const profile=new Map(city.profile),card=ss.getSheetByName('城市名片');
+  classRows_(card,2).forEach(([key],i)=>{
+    if(!profile.has(key)||key==='開放學生專案')return;
+    const v=workTitle_(profile.get(key)),choices=hubChoices_('城市名片',key,1);
+    if(choices&&!choices.includes(v))throw Error('城市外觀設定不符');
+    patch.write(card,i+2,2,[v]);
+  });
+  if(!Number.isInteger(city.points)||city.points<0||city.points>10000)throw Error('建設進度不符');
+  const daily=ss.getSheetByName('班務日結');
+  if(city.points)patch.write(daily,daily.getLastRow()+1,1,[planDate_(today,-1),city.points,city.points,0,0]);
+}
+
+function studentCenter_(ss,input,today){
+  const view=rosterView_(ss);
+  if(input.cmd==='read')return {success:true,...view};
+  if(input.cmd==='export')return {success:true,format:'screen-roster-1',rows:view.rows.filter(r=>!r.inactive).map(({id,name,look})=>({id,name,look})),city:rosterCity_(ss)};
+  if(input.version!==view.version)throw Error('名冊或造型已更新，請重新載入後再儲存');
+  const students=ss.getSheetByName('Students'),actors=ss.getSheetByName('校園角色');
+  const patch=rosterPatch_(),byId=new Map(view.rows.map(r=>[r.id,r]));
+  const actorRows=classRows_(actors,6),life=ss.getSheetByName('校園生活'),lifeRows=classRows_(life,5);
+  const codes=[],stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
+  const assigned=new Set();
+  function fresh(){
+    for(let i=0;i<20;i++){
+      const pwd=String(100000+parseInt(Utilities.getUuid().replace(/-/g,'').slice(0,8),16)%900000);
+      if(!assigned.has(pwd)){assigned.add(pwd);return pwd}
+    }
+    throw Error('請重新產生密碼');
+  }
+  if(input.cmd==='save'){
+    const rows=input.rows;
+    if(!Array.isArray(rows)||!rows.length||rows.length>99)throw Error('一次請選擇 1 至 99 位學生');
+    const seen=new Set(),batch=[],looks=[],clothes=[];
+    let next=Math.max(3,students.getLastRow()+1);
+    for(const x of rows){
+      const id=rosterNumber_(x.id),old=byId.get(id);
+      if(seen.has(id))throw Error('座號重複：'+id);
+      seen.add(id);
+      if(old?.inactive)throw Error(id+' 號已轉出，請先辦理復學或另選座號');
+      const name=workTitle_(x.name);
+      if(name.length>30)throw Error('姓名上限 30 字');
+      const row=old?.row||next++;
+      if(x.reset||!old||!old.name){
+        const pwd=fresh();
+        codes.push({id,name,pwd});
+        batch.push([row,old?2:1,old?[name,pwd]:[id,name,pwd]]);
+      }else if(name!==old.name)batch.push([row,2,[name]]);
+      if(x.look!==undefined){
+        if(!Array.isArray(x.look)||![5,9].includes(x.look.length))throw Error('造型格式錯誤');
+        const look=skyLook_(x.look.slice(0,5));
+        const i=actorRows.findIndex(r=>campusSeat_(r[0])===id);
+        looks.push([i<0?actorRows.push([id])+1:i+2,[id,...look,stamp]]);
+        if(x.look.length===9){
+          const wear=skyWear_(x.look.slice(5),Array(9).fill(true));
+          const j=lifeRows.findIndex(r=>campusSeat_(r[0])===id);
+          clothes.push([j<0?lifeRows.push([id])+1:j+2,[id,...wear]]);
+        }
+      }
+    }
+    for(const [row,col,v] of batch.sort((a,b)=>a[0]-b[0]))patch.write(students,row,col,v);
+    for(const [row,v] of looks.sort((a,b)=>a[0]-b[0]))patch.write(actors,row,1,v);
+    for(const [row,v] of clothes.sort((a,b)=>a[0]-b[0]))patch.write(life,row,1,v);
+    if(input.city)rosterImportCity_(ss,patch,input.city,today);
+  }else{
+    const id=rosterNumber_(input.id),item=byId.get(id);
+    if(!item||!item.name)throw Error('學生不存在');
+    const archive=ss.getSheetByName('轉出名冊');
+    if(input.cmd==='restore'&&item.inactive){
+      const pwd=fresh();
+      patch.write(students,item.row,2,[item.name,pwd]);
+      codes.push({id,name:item.name,pwd});
+    }else if(input.cmd==='leave'&&!item.inactive){
+      patch.write(archive,archive.getLastRow()+1,1,[id,item.name,stamp]);
+      patch.write(students,item.row,2,['','']);
+      const staff=ss.getSheetByName('幹部名冊');
+      classRows_(staff,14).forEach((r,i)=>{
+        if(campusSeat_(r[13]||r[1])===id)patch.write(staff,i+2,4,[false]);
+      });
+    }else if(input.cmd==='move'&&!item.inactive){
+      const to=rosterNumber_(input.to);
+      if(byId.has(to))throw Error('請選擇空白座號');
+      if(typeof PropertiesService!=='undefined'){
+        const props=PropertiesService.getScriptProperties();
+        if([id,to].some(n=>props.getProperty(photoKey_(n))||campusRead_(ss,'Seating_Photos',1).some(r=>campusSeat_(r[0])===n)))throw Error('座號已綁定私人照片，為避免錯配請先處理照片');
+      }
+      rosterMove_(ss,patch,id,to);
+      if(!actorRows.some(r=>campusSeat_(r[0])===id))
+        patch.write(actors,actors.getLastRow()+1,1,[to,...item.look.slice(0,5),stamp]);
+      patch.write(students,item.row,1,[to]);
+    }else throw Error('請確認學生狀態');
+  }
+  patch.commit();
+  return {success:true,...rosterView_(ss),codes};
 }

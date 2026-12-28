@@ -453,10 +453,10 @@
     }
 
     .slot-avatar {
+      flex:none;image-rendering:pixelated;object-fit:contain;
       width: 90px;
       height: 90px;
-      border-radius: 50%;
-      object-fit: cover;
+      border-radius: 18%;
       border: 3px solid #f59e0b;
       background: #334155;
       margin-bottom: 12px;
@@ -1101,10 +1101,13 @@
 <link rel="stylesheet" href="homework.css">
 <script defer src="homework.js"></script>
 <link rel="stylesheet" href="campus.css">
+<link rel="stylesheet" href="students.css">
+<script defer src="students.js"></script>
 <script defer src="hub.js"></script>
 <script defer src="campus.js"></script>
 <link rel="stylesheet" href="sky.css">
 <script defer src="city.js"></script>
+<script defer src="sky-avatar.js"></script>
 <script defer src="sky.js"></script>
 <link rel="stylesheet" href="demo.css">
 <script defer src="sample-class.js"></script>
@@ -4746,6 +4749,7 @@ async function loadLotteryStudents() {
   try {
     const roster = await callGAS('getStudentData');
     if (!Array.isArray(roster?.students)) throw Error();
+    await SkyPortrait.hydrate(roster.students,action=>callGAS(action));
     tag.textContent = roster.className || '班級名冊';
     if (!roster.students.length) {
       label.textContent = '尚無學生';
@@ -4881,30 +4885,8 @@ function updateLotteryCounts() {
   }
 }
 
-// 🎨 讀取與座位表同步的學生頭像設定 (支援真實照片與 DiceBear 風格同步)
-function getAvatarStyleConfig() {
-  try {
-    const raw = localStorage.getItem(getStorageKey('AVATAR_STYLE_CONFIG'));
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  return { style: 'adventurer', overrideAll: false };
-}
-
 function getStudentAvatarInfo(student) {
-  const cfg = getAvatarStyleConfig();
-  const hasRealPhoto = !!(student && student.photoUrl);
-
-  if (hasRealPhoto && !cfg.overrideAll) {
-    return { type: 'real', url: student.photoUrl };
-  }
-
-  if (cfg.style && cfg.style !== 'none') {
-    const rawId = String(student ? (student.id || student.name || '0') : '0').replace(/^0+/, '') || '0';
-    const seed = `student_${rawId}`;
-    return { type: 'dicebear', url: `https://api.dicebear.com/7.x/${cfg.style}/svg?seed=${encodeURIComponent(seed)}` };
-  }
-
-  return hasRealPhoto ? { type: 'real', url: student.photoUrl } : null;
+  return student ? {type:'campus',url:SkyPortrait.url(student)} : null;
 }
 
 function renderSlotCard(student) {
@@ -4923,7 +4905,7 @@ function renderSlotCard(student) {
   const avatarInfo = getStudentAvatarInfo(student);
   if (avatarInfo && avatarInfo.url) {
     imgEl.src = avatarInfo.url;
-    imgEl.style.background = avatarInfo.type === 'dicebear' ? '#f5f3ff' : '';
+    imgEl.style.background = avatarInfo.type === 'campus' ? '#f5f3ff' : '';
     imgEl.style.display = 'block';
     phEl.style.display = 'none';
   } else {
@@ -5065,7 +5047,7 @@ function showWinnerOverlay(winner) {
   const avatarInfo = getStudentAvatarInfo(winner);
   if (avatarInfo && avatarInfo.url) {
     imgEl.src = avatarInfo.url;
-    imgEl.style.background = avatarInfo.type === 'dicebear' ? '#f5f3ff' : '';
+    imgEl.style.background = avatarInfo.type === 'campus' ? '#f5f3ff' : '';
     imgEl.style.display = 'block';
     phEl.style.display = 'none';
   } else {

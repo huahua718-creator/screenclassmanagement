@@ -61,8 +61,10 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
     tile(status,'幹部工作',data.tasks.filter(t=>t.status==='待完成').length+' 項待辦',()=>go('工作中心'));
     put(root,'strong','班級設定');
     const grid=group('h4grid');
+    if(!h.studentCenter)tile(grid,'學生名冊','更新 Code.gs 後可使用學生管理中心',()=>send('edit',{sheet:'Students'}));
+    else tile(grid,'學生管理中心',h.seats.length+' 位 · 匯入、造型與登入卡',()=>go('學生管理中心'));
     for(const [label,hint,sheet] of [
-      ['學生名冊',h.seats.length+' 位學生','Students'],['幹部名冊','角色、權限與代理'],
+      ['幹部名冊','角色、權限與代理'],
       ['班級課表','週一到週五'],['作息時間','上課與下課'],
       ['班務工作','值日與分工'],['班務導航','各時段提醒'],
       ['自治設定','收件與點數'],['議事設定','審核與投票'],

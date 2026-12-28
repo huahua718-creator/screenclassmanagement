@@ -120,7 +120,7 @@
         width: 26px !important;
         height: 26px !important;
         border-radius: 9999px !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
         display: block !important;
         margin: 1px auto !important;
       }
@@ -140,6 +140,14 @@
         font-weight: 700 !important;
       }
     }
+  </style>
+  <script src="sky-avatar.js"></script>
+  <style>
+    img[data-portrait]{object-fit:contain!important;flex:none;max-width:100%}
+    img[data-portrait=campus],#seatingGrid img[data-portrait=campus]{image-rendering:pixelated;border-radius:16%!important}
+    #seatingGrid img[data-portrait]{width:auto;max-height:100%;height:clamp(42px,5.6vh,56px)}
+    #seatingGrid [data-grid-cell]{height:auto;min-height:7rem}
+    #avatarPreviewContainer img{object-fit:contain;border-radius:12px;image-rendering:pixelated}
   </style>
 </head>
 <body class="bg-slate-100 min-h-screen text-slate-800 flex flex-col font-sans select-none">
@@ -438,7 +446,7 @@
       </p>
 
       <div class="flex justify-center mb-3">
-        <img id="manualPreviewImg" src="" alt="待確認照片" class="w-24 h-24 rounded-2xl object-cover border-2 border-slate-300 shadow-md">
+        <img id="manualPreviewImg" src="" alt="待確認照片" class="w-24 h-24 rounded-2xl object-contain border-2 border-slate-300 shadow-md">
       </div>
 
       <div class="space-y-3 text-left">
@@ -518,7 +526,7 @@
           <div class="w-10 h-10 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center text-xl">🎨</div>
           <div>
             <h3 class="text-lg font-black text-slate-800">全班學生頭像風格中心</h3>
-            <p class="text-xs text-slate-500">免上傳、高清向量、一鍵秒換全班造型風格</p>
+            <p class="text-xs text-slate-500">同步天空校園的造型，私人照片須由教師解鎖。</p>
           </div>
         </div>
         <button onclick="closeAvatarStyleModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center transition">✕</button>
@@ -539,52 +547,12 @@
         </div>
       </div>
 
-      <!-- 風格選擇清單 (DiceBear 經典開源風格) -->
       <div class="mb-4">
-        <label class="block text-xs font-black text-slate-700 mb-2">選擇頭像藝術風格：</label>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
-          <button type="button" onclick="selectAvatarStyle('adventurer')" data-style="adventurer" class="avatar-style-btn p-2 rounded-2xl border-2 border-indigo-500 bg-indigo-50 flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/adventurer/svg?seed=preview_1" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">Q版冒險家</span>
-            <span class="text-[10px] text-indigo-600 font-bold">日系RPG</span>
+        <div class="grid grid-cols-2 gap-2 p-1">
+          <button type="button" onclick="selectAvatarStyle('campus')" data-style="campus" class="avatar-style-btn">
+            <span class="text-sm font-bold">天空校園 Avatar</span>
+            <span class="text-xs">同步學生個人造型</span>
           </button>
-
-          <button type="button" onclick="selectAvatarStyle('bottts')" data-style="bottts" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/bottts/svg?seed=preview_2" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">智慧機器人</span>
-            <span class="text-[10px] text-slate-400 font-bold">科技感超酷</span>
-          </button>
-
-          <button type="button" onclick="selectAvatarStyle('pixel-art')" data-style="pixel-art" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/pixel-art/svg?seed=preview_3" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">復古像素風</span>
-            <span class="text-[10px] text-slate-400 font-bold">8-bit勇者</span>
-          </button>
-
-          <button type="button" onclick="selectAvatarStyle('thumbs')" data-style="thumbs" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/thumbs/svg?seed=preview_4" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">微笑拇指人</span>
-            <span class="text-[10px] text-slate-400 font-bold">元氣陽光</span>
-          </button>
-
-          <button type="button" onclick="selectAvatarStyle('fun-emoji')" data-style="fun-emoji" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/fun-emoji/svg?seed=preview_5" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">逗趣小怪獸</span>
-            <span class="text-[10px] text-slate-400 font-bold">萌寵表情</span>
-          </button>
-
-          <button type="button" onclick="selectAvatarStyle('lorelei')" data-style="lorelei" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/lorelei/svg?seed=preview_6" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">清新日漫風</span>
-            <span class="text-[10px] text-slate-400 font-bold">二次元動漫</span>
-          </button>
-
-          <button type="button" onclick="selectAvatarStyle('notionists')" data-style="notionists" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
-            <img src="https://api.dicebear.com/7.x/notionists/svg?seed=preview_7" class="w-11 h-11 rounded-full bg-white shadow-sm object-cover">
-            <span class="text-xs font-black text-slate-800">Notion手繪</span>
-            <span class="text-[10px] text-slate-400 font-bold">極簡黑白</span>
-          </button>
-
           <button type="button" onclick="selectAvatarStyle('none')" data-style="none" class="avatar-style-btn p-2 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 bg-white flex flex-col items-center gap-1 transition text-center">
             <div class="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-xl text-slate-400">👤</div>
             <span class="text-xs font-black text-slate-800">預設灰階</span>
@@ -785,16 +753,16 @@
     }
 
     // =========================================================================
-    // 🎨 全班學生頭像風格引擎 (DiceBear SVG Vector Engine)
+    // 🎨 全班學生頭像風格
     // =========================================================================
-    let currentSelectedAvatarStyle = 'adventurer';
+    let currentSelectedAvatarStyle = 'campus';
 
     function getAvatarStyleConfig() {
       try {
         const raw = localStorage.getItem(getStorageKey('AVATAR_STYLE_CONFIG'));
-        if (raw) return JSON.parse(raw);
+        if (raw) {const c=JSON.parse(raw);return {...c,style:c.style==='none'?'none':'campus'}}
       } catch(e) {}
-      return { style: 'adventurer', overrideAll: false };
+      return { style: 'campus', overrideAll: false };
     }
 
     function saveAvatarStyleConfig(cfg) {
@@ -915,21 +883,14 @@
         return { type: 'real', url: realPhoto };
       }
 
-      // 2. 若風格非 'none'，依座號 (id) 產生固定種子，確保每位學生造型穩定唯一
-      if (cfg.style && cfg.style !== 'none') {
-        const rawId = String(student ? (student.id || student.name || '0') : '0').replace(/^0+/, '') || '0';
-        const seed = `student_${rawId}`;
-        const url = `https://api.dicebear.com/7.x/${cfg.style}/svg?seed=${encodeURIComponent(seed)}`;
-        return { type: 'dicebear', url: url };
-      }
-
-      // 3. 預設佔位
-      return hasRealPhoto ? { type: 'real', url: realPhoto } : null;
+      if(cfg.style==='none')return null;
+      const live=state.allStudents.find(x=>Number(x.id)===Number(student.id))||student;
+      return {type:'campus',url:SkyPortrait.url(live)};
     }
 
     function openAvatarStyleModal() {
       const cfg = getAvatarStyleConfig();
-      currentSelectedAvatarStyle = cfg.style || 'adventurer';
+      currentSelectedAvatarStyle = cfg.style || 'campus';
       
       const radio = document.querySelector(`input[name="avatarApplyScope"][value="${cfg.overrideAll ? 'overrideAll' : 'unphotographed'}"]`);
       if (radio) radio.checked = true;
@@ -964,16 +925,7 @@
     }
 
     function updateAvatarStylePreview() {
-      const nameMap = {
-        'adventurer': 'Q版冒險家',
-        'bottts': '智慧機器人',
-        'pixel-art': '復古像素風',
-        'thumbs': '微笑拇指人',
-        'fun-emoji': '逗趣小怪獸',
-        'lorelei': '清新日漫風',
-        'notionists': 'Notion手繪',
-        'none': '預設灰階剪影'
-      };
+      const nameMap={campus:'天空校園',none:'預設灰階剪影'};
       const title = document.getElementById('previewStyleName');
       if (title) title.innerText = nameMap[currentSelectedAvatarStyle] || currentSelectedAvatarStyle;
 
@@ -991,9 +943,9 @@
             <span class="text-[10px] text-slate-500 mt-1 font-bold">${num}號</span>
           `;
         } else {
-          const url = `https://api.dicebear.com/7.x/${currentSelectedAvatarStyle}/svg?seed=student_${num}`;
+          const url=SkyPortrait.url(state.allStudents[Number(num)-1]||{id:num});
           box.innerHTML = `
-            <img src="${url}" class="w-10 h-10 rounded-full border border-purple-300 bg-white shadow-sm object-cover">
+            <img src="${url}" class="w-10 h-10 rounded-full border border-purple-300 bg-white shadow-sm object-contain">
             <span class="text-[10px] text-slate-500 mt-1 font-bold">${num}號</span>
           `;
         }
@@ -1086,12 +1038,6 @@
             { id: "9", name: "許瑋甯", photoUrl: "" },
             { id: "10", name: "鄭家豪", photoUrl: "" }
           ];
-        } else {
-          state.allStudents = Array.from({ length: 30 }, (_, i) => ({
-            id: String(i + 1),
-            name: `學生${String(i + 1).padStart(2, '0')}`,
-            photoUrl: ''
-          }));
         }
       }
 
@@ -1211,7 +1157,8 @@
     async function syncWithCloudData() {
       try {
         const res = await callBackend('getStudentData');
-        if (res && res.students && res.students.length > 0) {
+        if (Array.isArray(res?.students)) {
+          if(!isDemoMode())await SkyPortrait.hydrate(res.students,action=>callBackend(action));
           state.className = res.className || state.className;
           state.allStudents = cleanLayout(res.students);
           localStorage.setItem(getStorageKey('CLASS_NAME'), state.className);
@@ -1244,7 +1191,7 @@
     }
 
     function validateAndCleanGrid() {
-      if (!state.allStudents || state.allStudents.length === 0) return;
+      if (!Array.isArray(state.allStudents)) return;
       const validMap = new Map();
       state.allStudents.forEach(s => validMap.set(String(s.id), s));
 
@@ -1378,7 +1325,7 @@
         
         const avatarInfo = getStudentAvatarInfo(student);
         const photoThumb = avatarInfo 
-          ? `<img src="${avatarInfo.url}" class="w-7 h-7 rounded-full object-cover border ${avatarInfo.type === 'real' ? 'border-indigo-300' : 'border-purple-300 bg-purple-50'} mr-2">`
+          ? `<img data-portrait="${avatarInfo.type}" src="${avatarInfo.url}" class="w-7 h-7 rounded-full object-contain border ${avatarInfo.type === 'real' ? 'border-indigo-300' : 'border-purple-300 bg-purple-50'} mr-2">`
           : `<div class="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-xs text-slate-500 mr-2">👤</div>`;
 
         item.innerHTML = `
@@ -1447,8 +1394,8 @@
               </div>
               <div class="relative my-auto flex flex-col items-center justify-center w-full">
                 ${avatarInfo ? `
-                  <img src="${avatarInfo.url}" alt="${escapeLabel(cell.student.name)}"
-                       class="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 ${avatarInfo.type === 'real' ? 'border-indigo-400' : 'border-purple-400 bg-purple-50'} shadow-sm transition hover:scale-110 print-avatar"
+                  <img data-portrait="${avatarInfo.type}" src="${avatarInfo.url}" alt="${escapeLabel(cell.student.name)}"
+                       class="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-contain border-2 ${avatarInfo.type === 'real' ? 'border-indigo-400' : 'border-purple-400 bg-purple-50'} shadow-sm transition hover:scale-110 print-avatar"
                        loading="lazy" />
                 ` : `
                   <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-base sm:text-lg text-slate-400" title="尚未拍照">
@@ -1660,8 +1607,8 @@
         const avatarInfo = getStudentAvatarInfo(student);
         if (avatarInfo && avatarInfo.url) {
           avatarBox.innerHTML = `
-            <img src="${avatarInfo.url}" alt="${escapeLabel(student.name)}"
-                 class="w-28 h-28 rounded-full object-cover border-4 ${avatarInfo.type === 'real' ? 'border-amber-400' : 'border-purple-400 bg-purple-50'} shadow-lg">
+            <img data-portrait="${avatarInfo.type}" src="${avatarInfo.url}" alt="${escapeLabel(student.name)}"
+                 class="w-28 h-28 rounded-full object-contain border-4 ${avatarInfo.type === 'real' ? 'border-amber-400' : 'border-purple-400 bg-purple-50'} shadow-lg">
           `;
         } else {
           avatarBox.innerHTML = `
@@ -1974,7 +1921,7 @@
           <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between gap-3 transition hover:shadow">
             <div class="flex items-center space-x-3 min-w-0">
               ${task.thumbnail ? `
-                <img src="${task.thumbnail}" class="w-12 h-12 rounded-xl object-cover border border-slate-200 shadow-sm flex-shrink-0">
+                <img src="${task.thumbnail}" class="w-12 h-12 rounded-xl object-contain border border-slate-200 shadow-sm flex-shrink-0">
               ` : `
                 <div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-lg text-slate-400 flex-shrink-0">📷</div>
               `}

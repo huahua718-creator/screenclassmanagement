@@ -46,7 +46,7 @@
 .sampleBoard{background:#175a57;color:white;text-align:center;margin:8px auto;padding:6px;width:50%;border-radius:8px}
 .sampleGrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;text-align:center}
 .sampleGrid>div{padding:5px;margin:0;font-size:clamp(11px,1.45vw,18px)}
-.sampleGrid canvas{display:block;margin:auto;height:clamp(42px,8vh,86px);image-rendering:pixelated}
+.sampleGrid canvas{display:block;width:auto;aspect-ratio:48/68;object-fit:contain;flex:none;margin:auto;height:clamp(42px,8vh,86px);image-rendering:pixelated}
 .demoField{margin-top:12px;position:relative}
 .demoField canvas{display:block;width:100%;border-radius:14px}
 .demoField button{position:absolute;transform:translateX(-50%);padding:5px 10px;background:#063c43;color:white;white-space:nowrap}
