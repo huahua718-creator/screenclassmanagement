@@ -331,11 +331,11 @@ function createSkyCampus(){
     r(14,-28,6,3,ink);r(18,-31,2,4,ink);
     r(13,-33,5,4,'#ffdbb6');
     r(3,-86,3,5,ink);
-    for(let j=-13;j<=13;j++){
+    for(const outline of [true,false])for(let j=-13;j<=13;j++){
       const h=Math.round(Math.sqrt(1-(j/14)**2)*13);
       const u=4+j*2,top=-69-h,hem=Math.abs(j)%6===3?0:2;
-      r(u-1,top-1,4,h+hem+2,ink);
-      r(u,top,2,h+hem,Math.abs(j)<4?base:Math.abs(j)<10?'#fff3cc':shade);
+      if(outline){r(u-1,top-1,4,h+hem+2,ink);continue}
+      r(u,top,2.3,h+hem,Math.abs(j)<4?base:Math.abs(j)<10?'#fff3cc':shade);
       r(u,top,2,2,Math.abs(j)<7?'#fff6e3':base);
       r(u,-71,2,hem+2,shade);
     }
@@ -369,7 +369,7 @@ function createSkyCampus(){
       return;
     }
     const ground=skyPose(p,t,actors.length),motion=skyFlight(u);
-    const lift=motion.height*Math.min(390,ground.y-240);
+    const lift=motion.height*Math.min(325,ground.y-383);
     const x=ground.x+motion.drift,y=ground.y-lift;
     Object.assign(a,ground,{phase:null,alpha:1,air:true,x,y:ground.y});
     const size=ground.size*(1-motion.height*.19);
@@ -392,11 +392,16 @@ function createSkyCampus(){
           r(px,-49-j,2,2,'#223352');r(px,-49-j,1,1,'#fff6cf');
         }
       }
-      for(let j=-half;j<=half;j+=2){
+      for(const outline of [true,false])for(let j=-half;j<=half;j+=2){
         const f=Math.abs(j)/Math.max(half,1),h=Math.round(open*(8+23*Math.sqrt(1-f*f)));
         const color=f<.22?'#ffbd44':f<.48?'#fff3ce':f<.8?'#ee556d':'#1db9c1';
-        r(j-1,base-h-2,4,h+4,ink);r(j,base-h,2,h+1,color);
+        if(outline){r(j-1,base-h-2,4,h+4,ink);continue}
+        r(j,base-h,2.3,h+1,color);
         r(j,base-h,2,3,'#fff5cd');r(j,base-4,2,4,'#984276');
+      }
+      if(open>.86){
+        r(-6,base-22,12,4,ink);r(-2,base-26,4,12,ink);
+        r(-5,base-21,10,2,'#ffffdc');r(-1,base-25,2,10,'#ffffdc');
       }
     }else if(alt>.02){
       for(let j=0;j<8;j++)r(14*Math.sin(j+animTime*7),j*5,3,4,j%2?'#fff49c':'#87ecff');
