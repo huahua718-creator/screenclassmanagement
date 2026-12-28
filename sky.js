@@ -1089,7 +1089,7 @@ function createSkyCampus(){
       el('skyDate').textContent+='　'+[climate.phase,climate.weather].filter(k=>k&&k!=='關閉').join(' · ');
     }
     el('skyPeriod').textContent=[current?.name||(next?'下課時間':'自由時間'),next&&'下一節 '+(next.subject||next.name)].filter(Boolean).join(' · ')+((hint||next?.note)?'\n'+(hint||next.note):'');
-    const note=el('homeTasks').querySelector('p')?.lastChild?.textContent||el('homeTasks').textContent;
+    const note=el('homeTasks').querySelector(window.inV4Trial?'p:last-child':'p')?.lastChild?.textContent||el('homeTasks').textContent;
     el('skyNote').textContent=note;
   }
   return {avatar,tick,hide,editor,ballotView,lifePanel,updateLife};

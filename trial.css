@@ -29,3 +29,16 @@
 }
 
 @media(max-width:600px){.v4Trial>header{justify-content:center;padding:10px}.v4Trial #todayDateStr{display:none}.v4Trial #pageTitle{font-size:18px;text-align:center;overflow-wrap:anywhere}}
+
+/* Leave room for the trial controls above the full-screen campus. */
+@media(min-aspect-ratio:6/5){
+ .v4Trial #skyInfo{font-size:clamp(14px,min(1.34vw,2.14vh),34px);padding:.5vh 1.2vw}
+ .v4Trial #skyTime{font-size:clamp(36px,min(5.8vw,9vh),145px)}
+ .v4Trial #skyTeam canvas{width:clamp(36px,6.3vh,90px)}
+ .v4Trial #skyTeam span{display:flex;align-items:center;gap:.5em}
+ .v4Trial #skyInfo strong{font-size:1.18em}
+ .v4Trial #skyProgress>span{grid-template-columns:1.6fr .8fr auto}
+ .v4Trial #skyHome #skyInfo #skyGuide{line-height:1.38;padding:.4em .7em}
+ .v4Trial #skyHome nav{padding:.7vh 0}
+ .v4Trial #skyHome nav button{font-size:clamp(15px,1.6vw,44px)}
+}

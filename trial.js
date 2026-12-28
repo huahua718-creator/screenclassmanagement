@@ -154,7 +154,11 @@ function trialNotice(){
 async function trialRequest(action,payload){
   if(['processAudioInput','processMissingAudio','processHandwritingImage'].includes(action))return trialRecognition(action,payload);
   const result=await trialFetch(action,payload);
-  if(action==='getClassPlanner')trialSeen=result.rev+'-'+result.day;
+  if(action==='getClassPlanner'){
+    const version=result.rev+'-'+result.day;
+    if(trialSeen&&trialSeen!==version)refreshHomeTasks();
+    trialSeen=version;
+  }
   return result.data;
 }
 
