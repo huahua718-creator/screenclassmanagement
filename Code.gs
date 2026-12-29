@@ -13,34 +13,138 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.28.2';
+const CLASS_RELEASE_ = '2026.12.28.3';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
   if (!book || book.getId() === CLASS_TEMPLATE_ID_) return;
   SpreadsheetApp.getUi().createMenu('班務大屏')
+    .addItem('教師使用說明', 'openTeacherGuide')
+    .addItem('只顯示常用分頁', 'showTeacherBasics')
+    .addItem('展開進階設定', 'showTeacherSettings')
+    .addItem('展開全部班務分頁', 'showTeacherAll')
+    .addSeparator()
     .addItem('部署後取得六碼與連結', 'showClassLinks')
     .addItem('重新初始化班級', 'initializeClass')
     .addToUi();
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('SPREADSHEET_ID') !== book.getId() ||
       props.getProperty('CLASS_READY') !== book.getId()) initializeClass();
+  else if (!book.getSheetByName('教師使用說明')) openTeacherGuide();
 }
 
 function initializeClass() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   if (!book || book.getId() === CLASS_TEMPLATE_ID_) throw Error('請先建立並開啟自己的副本');
   const props = PropertiesService.getScriptProperties();
+  const first = props.getProperty('CLASS_READY') !== book.getId() &&
+    props.getProperty('SPREADSHEET_ID') !== book.getId();
+  if(first)props.setProperty('TEACHER_VIEW_PENDING',book.getId());
   props.setProperty('SPREADSHEET_ID', book.getId());
   const active = book.getActiveSheet();
   try {
     classPlanner_({action:'getClassPlanner'}, book);
+    if(props.getProperty('TEACHER_VIEW_PENDING')===book.getId()){
+      showTeacherBasics();
+      props.deleteProperty('TEACHER_VIEW_PENDING');
+    }else if(!book.getSheetByName('教師使用說明'))openTeacherGuide();
     SpreadsheetApp.flush();
     props.setProperty('CLASS_READY',book.getId());
   } finally {
-    if (active) book.setActiveSheet(active);
+    if (!first && active && !active.isSheetHidden()) book.setActiveSheet(active);
   }
 }
+
+// Presentation only. Keep the original sheet names and data contracts.
+function teacherTabs_(){
+  return {
+    basic:['Students','幹部名冊','班級課表','作息時間','班務工作'],
+    settings:['班務權限','值日輪值','免輪值日期','作業清單','情境提醒','自治設定','自主班務設定',
+      '議事設定','班務導航','城市名片','每週挑戰','共同任務','校園建設','天空擴建','城市建設',
+      '建設投票','班旗票選','吉祥物票選','Settings'],
+    records:['All_Records','Missing_Items','Seating_Photos','座位表','轉出名冊','班務異動','班務完成紀錄','作業收取紀錄',
+      '出缺席紀錄','異常回報','自主紀錄','班務日結','班級提案','班級議會','自治專案','學期成長',
+      '求助與交接','挑戰票箱','校園生活','休閒偏好','校園角色','建設票箱','班級回憶館','班級週報']
+  };
+}
+function teacherGuideRows_(){
+  return [
+    ['班務大屏｜教師使用說明',''],
+    ['先準備一份學生名冊。幹部另列，值日生不必重抄。',''],
+    ['01　首次使用',''],
+    ['部署一次','擴充功能 → Apps Script → 部署 → 新增部署作業。選網頁應用程式、執行身分「我」、存取權「所有人」，完成授權。'],
+    ['領取六碼','上方「班務大屏」→「部署後取得六碼與連結」。用同一組六碼連接教室大屏及教師手機。'],
+    ['教師通行碼','選「班務大屏」→「展開進階設定」，到「班務權限」B2 查看。請勿公開試算表或投影密碼。'],
+    ['02　開學建名冊｜點左欄前往常用表',''],
+    ['Students','唯一的學生主名冊。A1 填班名，保留第 2 列標題。第 3 列起 A 座號、B 姓名、C 個人查詢密碼。請先核對範例資料。'],
+    ['批次匯入','建議從教師手機端 → 學生管理中心 → 匯入／貼上名冊。首列放「座號」「姓名」，每人一列。預覽確認後儲存並個別發登入卡。'],
+    ['轉入或轉出','請用學生管理中心處理轉入、轉出、復學及換號。匯入未列出的學生會保留，同座號會沿用紀錄，勿直接覆蓋不同學生。'],
+    ['幹部名冊','有分工才填。每人一列，A 職務、B 代號、C 個人通行碼、D 啟用、E–J 勾權限，N 對應座號。卸任取消啟用。'],
+    ['幹部交接','通行碼 8–64 字，各自不同。填入幹部資料後，原共用幹部碼停用。代理人代號填 L 欄。'],
+    ['03　學期初確認｜有變更再調整',''],
+    ['班級課表','B2:F9 填週一至週五的課程，也可用教師手機端「基本課表辨識」匯入。臨時調課在大屏操作。'],
+    ['作息時間','核對開始、結束時間及節次。E 欄 12345 代表週一至週五。上下課切換依這裡的設定。'],
+    ['班務工作','保留適用的預設工作，新增時每項一列。值日工作可填輪值順位；不指定時留空。'],
+    ['04　選用功能｜班務大屏 → 展開進階設定',''],
+    ['值日生','「值日輪值」A2 起留空就依學生座號輪值。B2 起始日、C2 每日人數。只有自訂順序才要在 A 欄逐列填寫。'],
+    ['停課與例外','「免輪值日期」單日填 A 欄，連假填 A、B 起迄日。臨時缺席請在大屏順延或指定代班。'],
+    ['作業與班務','「作業清單」每份一列，填日期和作業名。收取、補交、提醒、缺交用大屏登記，不用另外建立學生清單。'],
+    ['校園與投票','「城市名片」設定班級特色。「共同任務」設定成就。「吉祥物票選」每輪新增一列，填 A–F，票數與結果由系統寫入。'],
+    ['05　只需查看｜請勿刪除、更名或排序系統表',''],
+    ['系統紀錄','座位、造型、出缺席、收件、議會及投票紀錄由系統維護。「展開全部班務分頁」可查閱。隱藏分頁不等於限制存取。'],
+    ['回到精簡版','班務大屏 → 只顯示常用分頁。原資料都會保留。進入本頁請選「教師使用說明」。']
+  ];
+}
+function teacherView_(book,mode){
+  if(!book||book.getId()===CLASS_TEMPLATE_ID_)throw Error('請先開啟自己的班級副本');
+  const tabs=teacherTabs_(),title='教師使用說明';
+  const sheets=new Map(book.getSheets().map(s=>[s.getName(),s]));
+  let guide=sheets.get(title);
+  if(guide&&guide.getRange('A1').getDisplayValue()!=='班務大屏｜教師使用說明'){
+    if(mode==='guide')throw Error('已有同名自訂分頁，請先將它改名再開啟教師使用說明。');
+    return;
+  }
+  if(!guide){
+    guide=book.insertSheet(title,0);
+    const rows=teacherGuideRows_();
+    const body=guide.getRange(1,1,rows.length,2);
+    body.setValues(rows).setWrap(true).setVerticalAlignment('middle').setFontSize(11)
+      .setFontColor('#15364c').setBackgrounds(rows.map((r,i)=>r[1]?['#dcf3f0',i%2?'#ffffff':'#f3f8fc']:['#114a60','#114a60']));
+    guide.setColumnWidth(1,106);
+    guide.setColumnWidth(2,248);
+    guide.setFrozenRows(2);
+    guide.setHiddenGridlines(true);
+    guide.getRange(1,1,rows.length,1).setFontWeight('bold');
+    rows.forEach(([key,text],i)=>{
+      if(!text){
+        guide.getRange(i+1,1,1,2).merge().setFontWeight('bold').setFontColor('white').setFontSize(i?11:15);
+        guide.setRowHeight(i+1,i===1?58:44);
+      }else{
+        guide.setRowHeight(i+1,30+24*Math.ceil(text.length/14));
+        const target=sheets.get(key);
+        if(target&&tabs.basic.includes(key)){
+          guide.getRange(i+1,1).setRichTextValue(SpreadsheetApp.newRichTextValue().setText(key==='Students'?'學生名冊\nStudents':key)
+            .setLinkUrl(book.getUrl().split('#')[0]+'#gid='+target.getSheetId()).build());
+        }
+      }
+    });
+    guide.setTabColor('#087f77');
+  }
+  if(guide.isSheetHidden())guide.showSheet();
+  book.setActiveSheet(guide);
+  if(mode==='guide')return;
+  const visible=new Set([...tabs.basic,...(mode==='basic'?[]:tabs.settings),...(mode==='all'?tabs.records:[])]);
+  for(const name of [...tabs.basic,...tabs.settings,...tabs.records]){
+    const s=sheets.get(name);
+    if(!s)continue;
+    if(visible.has(name)){if(s.isSheetHidden())s.showSheet()}
+    else if(!s.isSheetHidden())s.hideSheet();
+  }
+}
+function openTeacherGuide(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'guide')}
+function showTeacherBasics(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'basic')}
+function showTeacherSettings(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'settings')}
+function showTeacherAll(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'all')}
 
 function showClassLinks() {
   const ui = SpreadsheetApp.getUi();
@@ -1336,7 +1440,9 @@ function classPlanner_(input, boundBook) {
       if(plannerAuthorize_(permissions,input)!=='教師')throw Error('僅限教師管理名冊');
       routineTabs_(tab);
       campusTabs_(tab,ss);
-      tab('轉出名冊',['座號','姓名','時間'],()=>{});
+      tab('轉出名冊',['座號','姓名','時間'],s=>{
+        if(ss.getSheetByName('教師使用說明')&&ss.getSheetByName('班務異動')?.isSheetHidden())s.hideSheet();
+      });
       return studentCenter_(ss,input,today);
     }
     const routineRead=['getClassPlanner','changeRoutine','campusDesk'].includes(input.action);
