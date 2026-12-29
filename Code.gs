@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.28.3';
+const CLASS_RELEASE_ = '2026.12.28.4';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -29,11 +29,17 @@ function onOpen(e) {
     .addToUi();
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('SPREADSHEET_ID') !== book.getId() ||
-      props.getProperty('CLASS_READY') !== book.getId()) initializeClass();
+      props.getProperty('CLASS_READY') !== book.getId()) prepareClass_(true);
   else if (!book.getSheetByName('教師使用說明')) openTeacherGuide();
 }
 
 function initializeClass() {
+  prepareClass_(false);
+}
+
+// Keep the simple onOpen trigger small. Complete setup runs on registration
+// or when the teacher explicitly opens the additional sheets.
+function prepareClass_(quick) {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   if (!book || book.getId() === CLASS_TEMPLATE_ID_) throw Error('請先建立並開啟自己的副本');
   const props = PropertiesService.getScriptProperties();
@@ -43,7 +49,7 @@ function initializeClass() {
   props.setProperty('SPREADSHEET_ID', book.getId());
   const active = book.getActiveSheet();
   try {
-    classPlanner_({action:'getClassPlanner'}, book);
+    classPlanner_({action:'getClassPlanner',basicOnly:quick}, book);
     if(props.getProperty('TEACHER_VIEW_PENDING')===book.getId()){
       showTeacherBasics();
       props.deleteProperty('TEACHER_VIEW_PENDING');
@@ -143,8 +149,13 @@ function teacherView_(book,mode){
 }
 function openTeacherGuide(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'guide')}
 function showTeacherBasics(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'basic')}
-function showTeacherSettings(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'settings')}
-function showTeacherAll(){teacherView_(SpreadsheetApp.getActiveSpreadsheet(),'all')}
+function showTeacherSettings(){expandTeacherView_('settings')}
+function showTeacherAll(){expandTeacherView_('all')}
+function expandTeacherView_(mode){
+  const book=SpreadsheetApp.getActiveSpreadsheet();
+  if(!book.getSheetByName('班級週報'))initializeClass();
+  teacherView_(book,mode);
+}
 
 function showClassLinks() {
   const ui = SpreadsheetApp.getUi();
@@ -1389,9 +1400,12 @@ function classPlanner_(input, boundBook) {
   lock.waitLock(15000);
   try {
     const ss = boundBook || getClassSpreadsheet();
+    const basicOnly=!!boundBook&&input.basicOnly===true;
+    const basic=teacherTabs_().basic;
     const today = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
     const monday = planDate_(today,-planDay_(today));
     function tab(name,headers,setup) {
+      if(basicOnly&&!basic.includes(name)&&name!=='班務權限')return null;
       let s = ss.getSheetByName(name);
       if (!s) {
         s = ss.insertSheet(name);
@@ -1399,6 +1413,8 @@ function classPlanner_(input, boundBook) {
         s.setFrozenRows(1);
         s.setColumnWidths(1,headers.length,152);
         setup(s);
+        if(!basicOnly&&!basic.includes(name)&&ss.getSheetByName('教師使用說明')&&!s.isSheetHidden()&&
+           ss.getSheetByName('班務權限')?.isSheetHidden())s.hideSheet();
       }
       if (s.getRange(1,1).getDisplayValue()!==headers[0]) throw Error('請檢查「'+name+'」欄名');
       return s;
@@ -1459,7 +1475,7 @@ function classPlanner_(input, boundBook) {
     let campus,identity;
     try{
       routineTabs_(tab);
-      campusTabs_(tab,ss);
+      campusTabs_(tab,ss,basicOnly);
       if(boundBook)return {success:true};
       campus=campusData_(ss,today);
       if(input.action==='campusDesk'){
@@ -1921,7 +1937,7 @@ function homework_(ss,permissions,input,today){
 }
 
 // V3.5–3.6. Keep identity and history inside the bound class.
-function campusTabs_(tab,ss){
+function campusTabs_(tab,ss,basicOnly=false){
   function extend(name,col,labels){
     const s=ss.getSheetByName(name),r=s.getRange(1,col,1,labels.length);
     const before=r.getDisplayValues()[0];
@@ -1930,8 +1946,9 @@ function campusTabs_(tab,ss){
   }
   extend('幹部名冊',11,['限定科目（逗號分隔）','代理人代號','可初點（是）','對應座號']);
   extend('班務工作',6,['負責職務或代號','確認人（教師／職務／自主）']);
-  extend('作業清單',5,['科目','負責職務或代號']);
+  if(!basicOnly)extend('作業清單',5,['科目','負責職務或代號']);
   extend('作息時間',7,['情境（到校／上課／午餐／午休／打掃／放學）']);
+  if(basicOnly)return;
   function create(name,headers,rows=[]){
     tab(name,headers,s=>{
       s.getRange(2,1,s.getMaxRows()-1,headers.length).setNumberFormat('@');

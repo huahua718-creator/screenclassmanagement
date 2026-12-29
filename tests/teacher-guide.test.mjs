@@ -30,9 +30,21 @@ function fixture(existing=false){
   for(const name of Object.values(groups).flat())add(name);
   const extra=add('導師自訂');book.active=extra;
   const hidden=add('私人備忘');hidden.hidden=true;
-  g.classPlanner_=()=>({success:true});
-  return {book,tabs,g,groups,links,menu,extra,hidden,add};
+  const calls=[];
+  g.classPlanner_=input=>{calls.push(input.basicOnly);return {success:true}};
+  return {book,tabs,g,groups,links,menu,extra,hidden,add,calls};
 }
+
+test('first open uses short setup and expansion completes it even before registration',()=>{
+  const {book,tabs,g,calls}=fixture();
+  tabs.splice(tabs.indexOf(book.getSheetByName('班級週報')),1);
+  g.onOpen({source:book});
+  g.onOpen({source:book});
+  assert.deepEqual(calls,[true]);
+  g.showTeacherSettings();
+  assert.deepEqual(calls,[true,false]);
+  assert.equal(book.active.name,'教師使用說明');
+});
 
 test('new copy opens with a linked guide and only five common sheets, menus preserve other data',()=>{
   const {g,book,tabs,links,groups,menu,extra,hidden}=fixture();
