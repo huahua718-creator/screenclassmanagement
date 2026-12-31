@@ -102,6 +102,31 @@ function skyBall(players,t){
   return arc(hand(1),hand(0),(u-7.8)/1.2,28);
 }
 const skyPlots=[[242,653],[1288,638],[1280,300]];
+
+function skyBuildProgress(vote){
+  const winner=vote.options.find(option=>option.name===vote.winner);
+  if(vote.status==='集資中'&&winner){
+    const remaining=Math.max(0,winner.cost-vote.balance);
+    return {title:winner.name+' 集資中 · 還差 '+remaining+' 點',
+      detail:'完成班務即可累積點數，湊足 '+winner.cost+' 點就會自動落成。',
+      value:vote.balance,max:winner.cost};
+  }
+  if(vote.nextAt){
+    return {title:'下輪 '+vote.nextAt.slice(5)+' 開放',
+      detail:'台北時間 '+vote.nextAt+' 起，下次同步就會開放投票。現在完成的班務也會累積點數。'};
+  }
+  if(vote.open){
+    const early=vote.threshold!=null&&vote.threshold<=vote.total;
+    const goal=early?vote.threshold:vote.total;
+    return {title:'建設投票 · '+vote.cast+' / '+goal+' 票',
+      detail:early?'再 '+Math.max(0,goal-vote.cast)+' 票即可提前開票。':
+        vote.minimum>vote.total?'最低票數超過班級人數，請老師檢查建設投票設定。':'每人一票，開票後公布結果。',
+      value:vote.cast,max:goal};
+  }
+  if(vote.status==='已落成')return {title:(vote.winner||'建築')+' 已落成'};
+  if(vote.status==='投票中'&&!vote.total)return {title:'等待建立學生名冊'};
+  return {title:'建設投票 · '+vote.status};
+}
 function skyProject(world){
   const v=world.vote;
   if(v?.status!=='集資中')return null;
@@ -902,19 +927,26 @@ function createSkyCampus(){
     const heading=add(panel,'div','','sky-funds');
     add(heading,'strong',v.winner?v.winner+' · '+v.status:v.name+' · '+v.status);
     add(heading,'b','可用 '+v.balance+' 點');
-    add(panel,'p','班務累積 '+v.earned+' 點　已投入 '+v.spent+' 點　｜　'+v.cast+' / '+v.total+' 人投票');
+    add(panel,'p','班務累積 '+v.earned+' 點　已投入 '+v.spent+' 點');
+    const progress=skyBuildProgress(v);
     const auto=v.threshold!=null;
     if(auto){
       const notes=[v.schedule+(v.runoff?' · 平票加賽':'')];
       if(v.firstProject&&!v.runoff)notes.push('班級第一座建築');
-      if(v.previous&&v.nextAt)notes.push(v.previous+' 已落成');
-      if(v.open){
-        if(v.previous)notes.push(v.previous+' 已落成');
-        notes.push(v.threshold>v.total?'最低票數超過班級人數，請老師檢查 D2':'再 '+Math.max(0,v.threshold-v.cast)+' 票提前開票（'+v.threshold+' 人）');
-        if(v.until)notes.push('台北時間 '+v.until+' 截止');
-      }else if(v.nextAt)notes.push('下輪台北時間 '+v.nextAt+' 開放');
-      else if(v.status==='已落成')notes.push('下次同步檢查下一輪建設');
+      if(v.previous&&v.open)notes.push(v.previous+' 已落成');
+      if(v.open&&v.until)notes.push('台北時間 '+v.until+' 截止');
       add(panel,'p',notes.join('　｜　'),'sky-timing');
+    }
+    if(progress.detail){
+      const summary=add(panel,'div','','sky-progress');
+      add(summary,'strong',progress.title);
+      if(progress.max){
+        const meter=add(summary,'progress','');
+        meter.max=progress.max;
+        meter.value=progress.value;
+        meter.setAttribute('aria-label',progress.title);
+      }
+      add(summary,'p',progress.detail);
     }
     const cards=add(panel,'div','','sky-options');
     for(const b of v.options){
@@ -936,10 +968,10 @@ function createSkyCampus(){
       }
     }
     if(v.open){
-      add(panel,'p',(v.voted?'已投票，謝謝參與！':'每人一票，開票後公布結果。')+' 至少 '+v.minimum+' 人參與'+(auto?'。':v.until?'，截止 '+v.until:'，全員投完或老師開票時結算。'));
+      add(panel,'p',(v.voted?'已投票，謝謝參與！':'')+' 本輪至少 '+v.minimum+' 人參與'+(auto?'。':v.until?'，截止 '+v.until+'。':'，全員投完或老師開票時結算。'));
       if(!submit)add(panel,'button','學生登入投票','primary').onclick=()=>{el('skyDialog').close();campusDesk(true,'建設投票')};
     }else if(['平手','未達門檻'].includes(v.status))add(panel,'p','本輪未扣點。'+(!auto?'等待老師開啟新一輪。':v.status==='平手'&&!v.runoff?'恢復開放後，最高票候選自動加賽一次。':'依排程重新投票。'));
-    else if(v.status==='集資中')add(panel,'p','完成班務累積點數，達標後自動落成。');
+    else if(v.status==='投票中'&&!v.total)add(panel,'p','班級名冊建立後，學生就能參與投票。');
     else if(v.status==='無候選')add(panel,'p','目前沒有可投票的建築。');
   }
   el('skyBuild').onclick=()=>{
@@ -1061,15 +1093,17 @@ function createSkyCampus(){
     el('skyBrand').firstChild.textContent=(world.profile?.['城市名稱']||'天空校園')+' ';
     scene.dataset.theme=world.profile?.['主題']||'櫻花';
     const next=world.buildings.find(b=>!b.date);
-    el('skyMeter').max=next?.cost||1;el('skyMeter').value=next?world.points:1;
-    el('skyTarget').textContent=next?'共同建設 · '+next.name+'　'+world.points+' / '+next.cost:'全校落成 · '+world.points+' 點';
-    const v=world.vote;
-    if(v){
-      const target=v.options.find(o=>o.name===v.winner);
-      el('skyMeter').max=v.status==='集資中'?target.cost:Math.max(1,v.threshold||v.total);
-      el('skyMeter').value=v.status==='集資中'?v.balance:v.cast;
-      el('skyTarget').textContent=(target?v.winner+' · '+v.status:'建設'+v.status+' '+v.cast+'/'+(v.threshold||v.total)+(v.open&&v.threshold?' 票開票':' 人'))+'　'+v.balance+' 點';
-    }else if(world.voteError)el('skyTarget').textContent='建設投票 · 請檢查設定';
+    const buildProgress=world.vote?skyBuildProgress(world.vote):world.voteError?
+      {title:'建設投票 · 請檢查設定'}:
+      {title:next?'共同建設 · '+next.name+'　'+world.points+' / '+next.cost:'全校落成 · '+world.points+' 點',
+        max:next?.cost,value:world.points};
+    const meter=el('skyMeter');
+    meter.hidden=!buildProgress.max;
+    if(buildProgress.max){
+      meter.max=buildProgress.max;meter.value=buildProgress.value;
+      meter.setAttribute('aria-label',buildProgress.title);
+    }
+    el('skyTarget').textContent=buildProgress.title;
     const team=el('skyTeam'),duty=state.days.find(d=>d.date===state.today)?.assigned||[];
     team.replaceChildren();
     if(!duty.length)team.textContent='今天免輪值';

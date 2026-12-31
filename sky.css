@@ -144,3 +144,6 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 .sky-ballot,.sky-ballot>*{min-width:0;overflow-wrap:anywhere}
 .sky-ballot .sky-timing{background:#d9ebff;color:#16437a;font-weight:700;border-radius:12px;padding:10px}
 .sky-options .sky-ready{color:#08674e}
+.sky-progress{display:grid;gap:6px;padding:12px;border:1px solid #bfd7ec;background:#fff;border-radius:12px}
+.sky-progress progress{width:min(100%,360px);margin:auto;accent-color:#0e7c8c}
+#skyMeter[hidden]{display:none}

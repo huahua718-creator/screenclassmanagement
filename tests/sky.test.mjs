@@ -5,6 +5,21 @@ import vm from 'node:vm';
 const g=vm.createContext({});
 for(const file of ['Code.gs','sky.js'])vm.runInContext(readFileSync(new URL('../'+file,import.meta.url),'utf8'),g);
 
+test('construction progress distinguishes voting, funding and scheduled reopening',()=>{
+ const vote={options:[{name:'天空書屋',cost:30}],winner:'天空書屋',balance:20,total:30,cast:4};
+ const funding=g.skyBuildProgress({...vote,status:'集資中'});
+ assert.match(funding.title,/還差 10 點/);
+ assert.equal(funding.max,30);assert.equal(funding.value,20);
+ const voting=g.skyBuildProgress({...vote,open:true,threshold:18});
+ assert.match(voting.detail,/再 14 票/);
+ assert.equal(voting.max,18);assert.equal(voting.value,4);
+ const impossible=g.skyBuildProgress({...vote,open:true,threshold:31,minimum:31});
+ assert.match(impossible.detail,/最低票數超過班級人數/);
+ const waiting=g.skyBuildProgress({...vote,status:'已落成',nextAt:'2027-01-05 08:00'});
+ assert.match(waiting.detail,/2027-01-05 08:00/);
+ assert.equal(waiting.max,undefined);
+});
+
 test('avatar validation rejects invalid parts including formulas',()=>{
  const v=[3,5,3,5,4];
  assert.equal(g.skyLook_(v),v);
