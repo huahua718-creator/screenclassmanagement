@@ -97,7 +97,7 @@ test('trial workbook defaults to 18 of 30 and leaves existing five-column sheets
   const rows=state.sheets['建設投票'];
   rows.forEach(r=>r.length=5);
   assert.equal(plan().schedule,'手動');
-  assert.equal(rows[0].length,9);
+  assert.equal(rows[0].length,10);
   rows[0][5]='備註';rows[1][5]='自訂值';
   assert.equal(plan().schedule,'手動');
   assert.equal(rows[1][5],'自訂值');
@@ -115,8 +115,48 @@ test('30-person trial shares the 18th ballot and next round across student and d
   }
   const next=planner();
   assert.equal(next.previous,first.options[0].name);
-  assert.equal(next.open,true);
-  assert.equal(next.cast,0);
+  assert.equal(next.open,false);
+  assert.ok(next.nextAt);
+  assert.equal(next.cast,18);
   assert.equal(next.spent,first.spent+first.options[0].cost);
   assert.equal(planner().spent,next.spent);
+  state.sheets['建設投票'][1][9]='0';
+  const reopened=planner();
+  assert.equal(reopened.open,true);
+  assert.equal(reopened.cast,0);
+});
+
+test('starter candidates, saved ballot and cooldown across the configured opening minute',()=>{
+  const {run,config,state,history}=setup('全自動',40);
+  config[9]='5';
+  state.points=60;
+  const initial=run();
+  assert.equal(initial.firstProject,true);
+  assert.deepEqual(Array.from(initial.options,option=>option.id),[0,1]);
+  run('a',0);
+  config[4]='建築2';
+  assert.equal(run('b',0).status,'已落成');
+  assert.equal(history[0][8],'50');
+  assert.equal(run().nextAt,'2027-01-09 08:00');
+  state.now='2027-01-09 07:59:59';
+  assert.equal(run().open,false);
+  state.now='2027-01-09 08:00:00';
+  assert.deepEqual(Array.from(run().options,option=>option.id),[2]);
+});
+
+test('changing the configured rate preserves historical points and applies to newly recorded days',()=>{
+  const {state}=createTrial('測試');
+  const planner=()=>applyTrial(state,{action:'getClassPlanner'}).sky;
+  const ledger=state.sheets['班務日結'];
+  ledger.forEach(row=>row.length=5);
+  const old=planner();
+  const config=state.sheets['自治設定'].find(row=>row[0]==='班務點數');
+  config[1]='15';
+  assert.equal(planner().points,old.points);
+  const first=ledger.find(row=>row[1]===30||row[1]==='30');
+  assert.equal(first[5],'10');
+  const unused=g.planDate_(taipei().slice(0,10),-16);
+  ledger.push([unused,2,2,0,0]);
+  assert.equal(planner().points,old.points+30);
+  assert.equal(ledger.at(-1)[5],'15');
 });

@@ -906,11 +906,13 @@ function createSkyCampus(){
     const auto=v.threshold!=null;
     if(auto){
       const notes=[v.schedule+(v.runoff?' · 平票加賽':'')];
+      if(v.firstProject&&!v.runoff)notes.push('班級第一座建築');
+      if(v.previous&&v.nextAt)notes.push(v.previous+' 已落成');
       if(v.open){
         if(v.previous)notes.push(v.previous+' 已落成');
         notes.push(v.threshold>v.total?'最低票數超過班級人數，請老師檢查 D2':'再 '+Math.max(0,v.threshold-v.cast)+' 票提前開票（'+v.threshold+' 人）');
         if(v.until)notes.push('台北時間 '+v.until+' 截止');
-      }else if(v.nextAt)notes.push('下輪 '+v.nextAt+' 開放');
+      }else if(v.nextAt)notes.push('下輪台北時間 '+v.nextAt+' 開放');
       else if(v.status==='已落成')notes.push('下次同步檢查下一輪建設');
       add(panel,'p',notes.join('　｜　'),'sky-timing');
     }
