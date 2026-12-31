@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.28.6';
+const CLASS_RELEASE_ = '2026.12.28.7';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -79,7 +79,7 @@ function teacherGuideRows_(){
     ['先準備一份學生名冊。幹部另列，值日生不必重抄。',''],
     ['01　首次使用',''],
     ['部署一次','擴充功能 → Apps Script → 部署 → 新增部署作業。選網頁應用程式、執行身分「我」、存取權「所有人」，完成授權。'],
-    ['領取六碼','上方「班務大屏」→「部署後取得六碼與連結」。用同一組六碼連接教室大屏及教師手機。'],
+    ['領取六碼','上方「班務大屏」→「部署後取得六碼與連結」。若無法自動驗證，貼上「管理部署作業」的正式網頁應用程式網址。驗證成功後，自動取得六碼與各端連結。'],
     ['教師通行碼','選「班務大屏」→「展開進階設定」，到「班務權限」B2 查看。請勿公開試算表或投影密碼。'],
     ['02　開學建名冊｜點左欄前往常用表',''],
     ['Students','唯一的學生主名冊。A1 填班名，保留第 2 列標題。第 3 列起 A 座號、B 姓名、C 個人查詢密碼。請先核對範例資料。'],
@@ -157,23 +157,48 @@ function expandTeacherView_(mode){
   teacherView_(book,mode);
 }
 
+function verifyClassDeployment_(url,binding) {
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url||''))return false;
+  try{
+    const response=UrlFetchApp.fetch(url,{method:'post',contentType:'application/json',
+      payload:JSON.stringify({action:'classVersion',registration:true}),muteHttpExceptions:true});
+    if(response.getResponseCode()!==200)return false;
+    const result=JSON.parse(response.getContentText());
+    return result.ready===true&&result.boardProtocol===1&&result.binding===binding;
+  }catch(e){return false}
+}
+
+function classBinding_(book) {
+  return routineDigest_([ScriptApp.getScriptId(),book.getId()]);
+}
+
 function showClassLinks() {
-  const ui = SpreadsheetApp.getUi();
-  const url = ScriptApp.getService().getUrl();
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url||'')) {
-    ui.alert('請先從「擴充功能 → Apps Script → 部署 → 新增部署作業」部署網頁應用程式，執行身分選「我」，存取權選「所有人」。');
-    return;
-  }
+  const ui=SpreadsheetApp.getUi(), book=SpreadsheetApp.getActiveSpreadsheet();
   initializeClass();
+  const binding=classBinding_(book), props=PropertiesService.getScriptProperties();
+  const candidates=new Set([props.getProperty('VERIFIED_CLASS_DEPLOYMENT'),ScriptApp.getService().getUrl()]);
+  let url=[...candidates].find(candidate=>verifyClassDeployment_(candidate,binding));
+  if(!url){
+    const response=ui.prompt('驗證正式部署網址',
+      '請從「Apps Script → 部署 → 管理部署作業」複製這份副本的網頁應用程式網址（結尾 /exec）。部署的執行身分選「我」，存取權選「所有人」。',
+      ui.ButtonSet.OK_CANCEL);
+    if(response.getSelectedButton()!==ui.Button.OK)return;
+    url=response.getResponseText().trim();
+    if(!verifyClassDeployment_(url,binding)){
+      ui.alert('無法驗證這份副本的正式部署。請確認貼的是本班已部署的 /exec 網址，且存取權為「所有人」，再重試。');
+      return;
+    }
+  }
   const directory='https://script.google.com/macros/s/AKfycbx797RPiy0twAYZ4msbWMb0THXASuNFf8rgt9pfDKwS47yDKG8QRcBcaSu_VW0T-oo/exec';
   const response = UrlFetchApp.fetch(directory,{method:'post',contentType:'application/json',
     payload:JSON.stringify({action:'register',gasUrl:url}),muteHttpExceptions:true});
   const result=JSON.parse(response.getContentText());
   if(!result.success || !/^[A-Z0-9]{6}$/.test(result.code) || result.gasUrl!==url) throw Error('註冊失敗，請至大屏使用部署網址註冊');
+  props.setProperty('VERIFIED_CLASS_DEPLOYMENT',url);
   const links=['screen','teacher','parent'].map((role,i)=>
-    '<p><a target="_blank" rel="noopener" href="https://screenclass.vercel.app/?role='+role+'&amp;code='+result.code+'">'+['開啟班級大屏','開啟教師手機端','開啟家長端'][i]+'</a></p>').join('');
+    '<p><a target="_blank" rel="noopener" href="https://screen.huabamagic.com/?role='+role+'&amp;code='+result.code+'">'+['開啟班級大屏','開啟教師手機端','開啟家長端'][i]+'</a></p>').join('');
   ui.showModalDialog(HtmlService.createHtmlOutput('<h2>班級代碼 '+result.code+'</h2>'+links+
-    '<p><a target="_blank" rel="noopener" href="https://screenclass.vercel.app/update.html#'+result.code+'/'+ScriptApp.getScriptId()+'">檢查班級版本與更新</a></p>'+
+    '<p><a target="_blank" rel="noopener" href="https://screen.huabamagic.com/update.html#'+result.code+'/'+ScriptApp.getScriptId()+'">檢查班級版本與更新</a></p>'+
     '<p>大屏班務系統更新由原部署教師授權。更新工具會使用 Google Apps Script 專案與部署權限，建立備份並重新部署。<a target="_blank" rel="noopener noreferrer" href="https://screenclass.vercel.app/update-privacy.html">隱私權政策</a></p>'+
     '<p>教師通行碼請見「班務權限」B2。請勿分享試算表或教師通行碼。</p>').setHeight(420),'班級已註冊');
 }
@@ -364,7 +389,9 @@ function doPost(e) {
     if (data.action === 'classVersion') {
       const book=getClassSpreadsheet();
       const ready=book.getId()!==CLASS_TEMPLATE_ID_ && !!book.getSheetByName('Students');
-      return ContentService.createTextOutput(JSON.stringify({version:CLASS_RELEASE_,ready,boardProtocol:1})).setMimeType(ContentService.MimeType.JSON);
+      const version={version:CLASS_RELEASE_,ready,boardProtocol:1};
+      if(data.registration===true&&ready)version.binding=classBinding_(book);
+      return ContentService.createTextOutput(JSON.stringify(version)).setMimeType(ContentService.MimeType.JSON);
     }
     if (data.action === 'ping') {
       return ContentService.createTextOutput(JSON.stringify({ status: 'pong' }))

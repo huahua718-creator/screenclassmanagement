@@ -1884,7 +1884,7 @@
         <ol style="margin-left:20px; font-size:0.85rem; color:#334155; line-height:1.7;">
           <li>建立副本並開啟，等上方出現<strong>「班務大屏」</strong>選單。若未出現，請重新整理。系統會自動建立課表、輪值及班務權限等分頁。</li>
           <li>選<strong>「擴充功能 → Apps Script → 部署 → 新增部署作業」</strong>，選網頁應用程式、執行身分「我」、存取權「所有人」，依 Google 提示授權。</li>
-          <li>回到副本，選<strong>「班務大屏 → 部署後取得六碼與連結」</strong>。也可將部署網址貼到下方註冊頁。</li>
+          <li>回到副本，選<strong>「班務大屏 → 部署後取得六碼與連結」</strong>。如果需要補上網址，請貼上 Google 部署畫面的正式網頁應用程式網址。系統驗證後會自動核發六碼。</li>
           <li>教師通行碼在「班務權限」B2，請妥善保管。完成六碼註冊並通過部署驗證後，即可用教師通行碼使用手寫、課表、語音及學生照片座號牌辨識備援，無須填寫 Gemini 金鑰。</li>
         </ol>
       </div>
@@ -2553,21 +2553,28 @@
     }
 
     async function registerClassGasUrl(gasUrl) {
-      if (!gasUrl) throw new Error("請提供有效的 GAS 網址");
+      const url=gasUrl.trim();
+      if(!/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url))
+        throw new Error("請貼上正式網頁應用程式的 /exec 網址。");
       if (!isCentralDirectoryConfigured()) {
         throw new Error("系統尚未設定「中央名錄 GAS 網址」！請管理者先部署 Code_CentralDirectory.gs（存取權限選「所有人」），並將取得的 /exec 網址填入 index.html 與 Seating.html 的 CENTRAL_DIRECTORY_GAS_URL。");
       }
+      let check;
       try {
-        const res = await fetch(CENTRAL_DIRECTORY_GAS_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'register', gasUrl: gasUrl.trim() })
-        });
-        const data = await res.json();
-        return data;
-      } catch (err) {
-        throw new Error("向中央名錄註冊通訊失敗：" + err.message + "（請確認中央名錄 GAS 網址正確且部署權限已設為「所有人」）");
-      }
+        const probe=await fetch(url,{method:'POST',body:JSON.stringify({action:'classVersion'}),
+          signal:AbortSignal.timeout(30000)});
+        if(probe.ok)check=await probe.json();
+      } catch(e) {}
+      if(check?.ready!==true||check.boardProtocol!==1)
+        throw new Error("無法驗證正式部署。請確認執行身分為「我」、存取權為「所有人」，並先開啟試算表副本完成初始化。");
+      const res=await fetch(CENTRAL_DIRECTORY_GAS_URL,{
+        method:'POST',body:JSON.stringify({action:'register',gasUrl:url})
+      });
+      if(!res.ok)throw new Error("中央名錄暫時無法註冊，請稍後重試。");
+      const data=await res.json();
+      if(data.success&&(!/^[A-Z0-9]{6}$/.test(data.code)||data.gasUrl!==url))
+        throw new Error("中央名錄回傳的班級資料不符，請稍後重試。");
+      return data;
     }
 
     // =========================================================================
