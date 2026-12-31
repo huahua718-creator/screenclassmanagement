@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.28.4';
+const CLASS_RELEASE_ = '2026.12.28.5';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -95,7 +95,7 @@ function teacherGuideRows_(){
     ['值日生','「值日輪值」A2 起留空就依學生座號輪值。B2 起始日、C2 每日人數。只有自訂順序才要在 A 欄逐列填寫。'],
     ['停課與例外','「免輪值日期」單日填 A 欄，連假填 A、B 起迄日。臨時缺席請在大屏順延或指定代班。'],
     ['作業與班務','「作業清單」每份一列，填日期和作業名。收取、補交、提醒、缺交用大屏登記，不用另外建立學生清單。'],
-    ['校園與投票','「城市名片」設定班級特色。「共同任務」設定成就。「吉祥物票選」每輪新增一列，填 A–F，票數與結果由系統寫入。'],
+    ['校園與投票','「建設投票」F2 選手動（空白）、每週或全自動。G2 提前開票百分比，H2、I2 設每週截止日與時間（週一為 1）。A2、C2 供手動排程。「城市名片」設定班級特色。「共同任務」設定成就。「吉祥物票選」每輪新增一列，填 A–F，票數與結果由系統寫入。'],
     ['05　只需查看｜請勿刪除、更名或排序系統表',''],
     ['系統紀錄','座位、造型、出缺席、收件、議會及投票紀錄由系統維護。「展開全部班務分頁」可查閱。隱藏分頁不等於限制存取。'],
     ['回到精簡版','班務大屏 → 只顯示常用分頁。原資料都會保留。進入本頁請選「教師使用說明」。']
@@ -2004,7 +2004,12 @@ function campusTabs_(tab,ss,basicOnly=false){
   create('校園生活',['座號','服裝','表情','髮飾造型','隨身物','目的地','下課時段']);
   create('休閒偏好',['座號','偏好（隨機／運動／閱讀／悠閒／社交／探索）']);
   create('校園角色',['座號','髮型','髮色','膚色','服裝','配件','更新時間']);
-  create('建設投票',['輪次（新輪請改名）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低參與票數','候選建築（逗號分隔，空白為全部）'],[['第 1 輪','開放','','1','']]);
+  create('建設投票',['輪次（新輪請改名）','開放／暫停／開票','台北截止 yyyy-MM-dd HH:mm','最低參與票數','候選建築（逗號分隔，空白為全部）',...SKY_CLOCK_HEADERS_],[['第 1 輪','開放','','1','','全自動','60','1','08:00']]);
+  const clock=ss.getSheetByName('建設投票').getRange('F1:I2');
+  if(clock.getDisplayValues().every(row=>row.every(v=>!v))&&clock.getFormulas().every(row=>row.every(v=>!v))){
+    extend('建設投票',6,SKY_CLOCK_HEADERS_);
+    ss.getSheetByName('建設投票').getRange('F2:I2').setNumberFormat('@');
+  }
   create('建設票箱',['輪次','候選與造價','已投座號','櫻花亭','天空書屋','星空觀測站','狀態','當選','支出','落成日','開票時間']);
   extend('建設票箱',12,['擴建票數']);
   create('天空擴建',['項目（島嶼含天空橋）','造價','開放／停用'],cityDefaults_());
@@ -2238,8 +2243,47 @@ function citySync_(c,world,daily,week,works,history){
     tasks,prizes:[...new Set(all.map(r=>r[3]))],events:events.reverse().sort((a,b)=>b[0].localeCompare(a[0])),
     islands:cityPlan_(c.cityRows,history,world.buildings).islands};
 }
+const SKY_CLOCK_HEADERS_=['模式（手動／每週／全自動）','提前開票百分比 1–100','每週截止日 1–7','台北時間 HH:mm'];
+
+// Resolve a round on sync. Its name freezes the deadline once the first vote is saved.
+function skyCycle_(config,history,now,size){
+  const [name,mode,until,minimum,,setting,percent,weekday,time]=config;
+  const schedule=setting||'手動';
+  const active=history.find(r=>r[6]==='集資中')||history.find(r=>r[6]==='投票中');
+  const stamp=/^(自動|加賽)第 \d+ 輪｜(.+)$/;
+  const frozen=active?.[0].match(stamp);
+  if(schedule==='手動')return {name:frozen?active[0]:name,until,schedule};
+  const rate=+(percent||60),day=+(weekday||1),clock=time||'08:00';
+  if(!['每週','全自動'].includes(schedule)||!Number.isInteger(rate)||rate<1||rate>100||
+    !Number.isInteger(day)||day<1||day>7||!/^([01]\d|2[0-3]):[0-5]\d$/.test(clock))
+    throw Error('請檢查建設投票 F2:I2 的模式、百分比、星期與時間');
+  const today=now.slice(0,10);
+  let date=planDate_(today,-((planDay_(today)+8-day)%7));
+  if(date+' '+clock>now)date=planDate_(date,-7);
+  const start=date+' '+clock,end=planDate_(date,7)+' '+clock;
+  const last=history.slice().reverse().find(r=>r[0]);
+  const info={schedule,threshold:Math.max(+minimum,Math.ceil(size*rate/100)),rate};
+  if(last?.[6]==='已落成')info.previous=last[7];
+  // A legacy ballot keeps its original deadline, even if it had no deadline.
+  if(active)return {...info,name:active[0],until:frozen?.[2]||until,runoff:frozen?.[1]==='加賽'};
+  const prior=last?.[0].match(stamp);
+  const runoff=last?.[6]==='平手'&&prior?.[1]!=='加賽';
+  // A late sync closing last week's vote must not skip the new week.
+  const settled=last&&last[10]>=start&&(!prior||prior[2]>start);
+  if(last&&(mode==='開票'||schedule==='每週'&&settled&&!runoff))
+    return {...info,name:last[0],until:prior?.[2]||'',nextAt:mode==='開票'?'':end,runoff:prior?.[1]==='加賽'};
+  if(runoff){
+    const counts=last.slice(3,6).map(Number).concat(JSON.parse(last[11]||'[]'));
+    const top=Math.max(...counts);
+    info.finalists=JSON.parse(last[1]).filter(([id])=>counts[id]===top);
+  }
+  return {...info,runoff,name:(runoff?'加賽':'自動')+'第 '+(history.length+1)+' 輪｜'+end,until:end};
+}
+
 function skyElection_(world,roster,config,history,now,seat,ballot){
-  const [name,mode,until,minimum,allowed]=config;
+  const [,mode,,minimum,allowed]=config;
+  const {name,until,finalists,...timing}=skyCycle_(config,history,now,roster.length);
+  const auto=timing.schedule!=='手動';
   const voters=new Set(roster);
   if(!name||name.length>50||/^[=+\-@]/.test(name)||!['開放','暫停','開票'].includes(mode))
     throw Error('請檢查建設投票 A2、B2');
@@ -2268,7 +2312,8 @@ function skyElection_(world,roster,config,history,now,seat,ballot){
   else if(index<0&&history.some(row=>row[6]==='投票中'))throw Error('請先恢復原輪次並開票');
   const selections=(allowed||'').split(/[,，、]/).map(v=>v.trim()).filter(Boolean);
   if(index<0&&selections.some(v=>!list.some(b=>b.name===v||b.name.startsWith(v+'・'))))throw Error('請檢查建設投票候選名稱');
-  const options=index>=0?JSON.parse(history[index][1]):list.filter(b=>!b.date&&!b.disabled&&(!selections.length||selections.includes(b.name)||selections.includes(b.name.split('・')[0]))).map(b=>[b.id,b.cost]);
+  const options=index>=0?JSON.parse(history[index][1]):finalists||list.filter(b=>!b.date&&!b.disabled&&(!selections.length||selections.includes(b.name)||selections.includes(b.name.split('・')[0]))).map(b=>[b.id,b.cost]);
+  if(index<0&&auto&&!finalists)options.sort((a,b)=>a[1]-b[1]);
   const row=index>=0?history[index].slice():[name,JSON.stringify(options),'','0','0','0','投票中','','0','',''];
   const used=new Set(row[2].split(',').filter(Boolean));
   const counts=row.slice(3,6).map(Number).concat(JSON.parse(row[11]||'[]'));
@@ -2278,7 +2323,7 @@ function skyElection_(world,roster,config,history,now,seat,ballot){
     throw Error('請檢查建設票箱票數');
   const version=routineDigest_([row[0],options]);
   const closed=mode==='開票'||!!until&&now.slice(0,16)>=until;
-  const eligible=()=>roster.length>0&&roster.every(s=>used.has(s));
+  const eligible=()=>roster.length>0&&(auto?used.size>=timing.threshold:roster.every(s=>used.has(s)));
   const open=()=>roster.length>0&&row[6]==='投票中'&&mode==='開放'&&!closed&&options.length>0&&!eligible();
   let changed=false;
   if(ballot){
@@ -2294,7 +2339,7 @@ function skyElection_(world,roster,config,history,now,seat,ballot){
     if(counts.length>3)row[11]=JSON.stringify(counts.slice(3));
     changed=true;
   }
-  if(row[6]==='投票中'&&options.length&&(closed||eligible())){
+  if(row[6]==='投票中'&&options.length&&(closed||eligible())&&(!auto||mode!=='暫停'&&used.size)){
     const top=Math.max(...counts);
     const winners=options.filter(([id])=>counts[id]===top);
     row[10]=now;
@@ -2315,8 +2360,8 @@ function skyElection_(world,roster,config,history,now,seat,ballot){
       b.date=row[9];b.fresh=true;spent+=winner[1];changed=true;
     }
   }
-  const status=row[6]==='投票中'?(!options.length?'無候選':mode==='暫停'?'已暫停':'投票中'):row[6];
-  const vote={name:row[0],status,until,minimum:+minimum,version,total:roster.length,cast:used.size,
+  const status=row[6]==='投票中'?(!options.length?'無候選':mode==='暫停'||auto&&mode==='開票'?'已暫停':'投票中'):row[6];
+  const vote={...timing,name:row[0],status,until,minimum:+minimum,version,total:roster.length,cast:used.size,
     earned,spent,balance:Math.max(0,earned-spent),open:open(),winner:row[7],
     options:options.map(([id,cost])=>({id,name:byId(id).name,cost,...(row[10]?{votes:counts[id]}:{})}))};
   return {vote,used,index,write:changed?row:null};
@@ -2523,7 +2568,9 @@ function skyBallot_(c,world,seat='',ballot=null){
   const plans=cityPlan_(c.cityRows,history,world.buildings).projects;
   const civic=c.civic||campusRead_(c.ss,'城市建設',4);c.civic=civic;
   world.projects=plans.concat(civicPlan_(civic,history,world,plans).extras);
-  const config=c.ss.getSheetByName('建設投票').getRange('A2:E2').getDisplayValues()[0].map(s=>s.trim());
+  const [labels,values]=c.ss.getSheetByName('建設投票').getRange('A1:I2').getDisplayValues();
+  const width=SKY_CLOCK_HEADERS_.every((v,i)=>labels[i+5]===v)?9:5;
+  const config=values.slice(0,width).map(s=>s.trim());
   const now=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
   const result=skyElection_(world,c.seats,config,history,now,seat,ballot);
   delete world.projects;

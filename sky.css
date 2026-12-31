@@ -141,3 +141,6 @@ dialog.campus-desk header button,dialog#skyDialog header button{color:#122044}
 #skyBrand{max-width:71%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 #skyDialog:has(.pet-ballot){width:min(840px,95vw)}
+.sky-ballot,.sky-ballot>*{min-width:0;overflow-wrap:anywhere}
+.sky-ballot .sky-timing{background:#d9ebff;color:#16437a;font-weight:700;border-radius:12px;padding:10px}
+.sky-options .sky-ready{color:#08674e}
