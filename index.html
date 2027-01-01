@@ -3348,6 +3348,7 @@ function initPlanner() {
     el('workDesk').dataset.individual=String(!!r.individualOfficers);
     routine?.update(r,message);
   }
+  window.currentRoutineVote=(day,version)=>state?.today===day&&state.routine?.version===version?state.sky?.vote:null;
   window.acceptRoutineBoard=r=>{
     if(busy||confirmBox.open||!r?.success||!r.revision||!r.routine)return false;
     acceptPlanner(r);render();return true;

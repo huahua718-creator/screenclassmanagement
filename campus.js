@@ -35,15 +35,17 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     const row=node('div','','cd-line');row.append(node('span',text),...controls);body.append(row);
   }
   function heading(text){body.append(node('h3',text))}
+  const deferred=['班級議會','自治專案','成長故事','我的造型','我的校園生活','建設投票','每週挑戰','吉祥物票選','班旗票選'];
   function showTaskTab(tab){
+    if(data.quick&&deferred.includes(tab))return run('read',{},tab);
     active=tab;
     draw();
     box.scrollTop=0;
     const selected=nav.querySelector('.primary');
     selected?.focus({preventScroll:true});
   }
-  function constructionTasks(){
-    const v=data.vote,work=v.todayWork;
+  function constructionTasks(v){
+    const work=v.todayWork;
     const rate=Number.isSafeInteger(work?.rate)&&work.rate>=0?work.rate:null;
     const pending=data.tasks.filter(t=>t.status==='待完成'&&!t.duty&&t.support!=='支援中');
     const shared=pending.filter(t=>!t.personal);
@@ -75,7 +77,10 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
   function tasks(){
     if(data.service?.acting?.length)line('今日代理 · '+data.service.acting.join('、'));
     if(data.support?.enabled)body.append(button('我來幫忙',()=>showTaskTab('我來幫忙'),'cd-construction'));
-    const impact=student&&data.vote&&window.SkyCampus?constructionTasks():null;
+    const vote=data.vote||(student&&data.quick&&window.currentRoutineVote?.(data.today,data.workVersion));
+    const impact=student&&vote&&window.SkyCampus?constructionTasks(vote):null;
+    if(student&&data.quick&&!impact&&data.todayWork)
+      line('今日班務 '+data.todayWork.done+' / '+data.todayWork.total+' · 每項值日 '+data.todayWork.rate+' 點',button('查看建設進度',()=>showTaskTab('建設投票')));
     if(!impact)heading('今天的工作');
     if(!data.tasks.length)line('今天沒有指派工作。');
     for(const t of impact?.rows||data.tasks){
@@ -490,7 +495,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     if(data.challenge)tabs.splice(2,0,['每週挑戰',challenge]);
     const home=tabs[0][0];
     if(data.hub&&typeof renderClassHub==='function'){
-      const go=k=>{active=k;draw();box.scrollTop=0};
+      const go=k=>showTaskTab(k);
       if(data.teacher&&data.hub.studentCenter)tabs.push(['學生管理中心',()=>StudentCenter.open(body,async extra=>{
         if(!box.open||!data?.teacher)throw Error('請重新登入');
         idle();
@@ -501,7 +506,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
         }
         return response;
       })]);
-      const names=[...(data.teacher?['管理中心']:[]),'班級議會','自治專案','成長故事'];
+      const names=[...(data.teacher?['管理中心']:[]),...(data.hub.partial?[]:['班級議會','自治專案','成長故事'])];
       tabs.unshift(...names.map(name=>[name,()=>renderClassHub({name,data,body,box,run,go,node,button})]));
     }
     if(!tabs.some(t=>t[0]===active))active=data.teacher&&data.service?'摘要':home;
@@ -509,23 +514,37 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
       if(label===active)show();
     }
+    if(data.quick)for(const label of deferred){
+      if(!student&&['我的造型','我的校園生活','建設投票'].includes(label))continue;
+      if(student&&!data.todayWork&&['我的造型','我的校園生活','建設投票','吉祥物票選','班旗票選'].includes(label))continue;
+      nav.append(button(label,()=>showTaskTab(label)));
+    }
     nav.append(button('更新',()=>run()));
     box.classList.toggle('v4-open',!!data.hub);
     if(data.hub)nav.querySelector('.primary')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
-  async function run(op='read',extra={}){
+  async function run(op='read',extra={},loadTab=''){
     if(busy)return;
+    const focused=box.querySelector('button:focus');
+    const trigger=focused&&!focused.childElementCount?focused:null;
+    const label=trigger?.textContent;
+    if(trigger)trigger.textContent=op==='routine'?'回報中…':!data?'登入中…':'同步中…';
     busy=true;form.inert=nav.inert=body.inert=true;
-    status.textContent='同步中…';
+    status.textContent=loadTab?'載入'+loadTab+'…':!data?'身分確認中…':op==='routine'?'正在寫入班務，請勿重複送出…':'同步中…';
+    status.setAttribute('aria-live','polite');
+    box.setAttribute('aria-busy','true');
     try{
       const day=data?.today;
       const combined=op==='routine'&&data?.canReportRoutine;
+      const quickRead=op==='read'&&!loadTab&&!fromConstruction&&(!data||data.quick)&&
+        ['','任務','摘要','管理中心','我來幫忙','工作中心'].includes(active);
+      const quick=!!(quickRead||student&&data?.quick&&(combined||['offerSupport','takeSupport','returnSupport'].includes(op)));
       if(op==='routine'&&!combined){
         const r=await callGAS('changeRoutine',{...auth,...extra,day});
         if(!r?.success)throw Error(r?.error||'未能完成');
         if(!box.open)return;
       }
-      const request=()=>callGAS('campusDesk',{...auth,day,...(combined?
+      const request=()=>callGAS('campusDesk',{...auth,day,quick,expandDesk:!!data?.quick&&!quick,...(combined?
         {...extra,operation:extra.op,op:'reportRoutine',withBoard:!!window.acceptRoutineBoard}:op==='routine'?{}:{op,...extra})});
       let result;
       try{result=await request()}catch(e){result={success:false,error:e.message}}
@@ -537,25 +556,37 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       }
       if(!box.open)return;
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
+      if(result.receipt){
+        if(!combined||!student||!data.quick||result.today!==day)throw Error('請更新今日任務');
+        const duties=result.duties.map(t=>({...t,personal:false}));
+        result={...data,...result,tasks:[...duties,...data.tasks.filter(t=>t.personal)]};
+      }
+      const dirtyBefore=dirty;
       if(op!=='read'&&!(op==='v4'&&extra.cmd==='edit'))dirty=true;
       lastRead=Date.now();
-      if(combined&&result.board&&window.acceptRoutineBoard?.(result.board))dirty=false;
-      if(!result.hub&&data?.hub)result.hub=data.hub;
+      if(combined&&result.board&&window.acceptRoutineBoard?.(result.board)&&!dirtyBefore)dirty=false;
+      delete result.board;
+      if(!result.hub&&data?.hub&&!data.hub.partial)result.hub=data.hub;
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);
       status.textContent=data.role+'　'+(op==='read'?'已更新':window.inV4Trial?'試用班已同步':'已同步至試算表');
       if(student&&data.vote&&op==='personal')status.textContent+=' · 已打卡，不增加建設點數';
-      if(student&&data.vote&&op==='routine'&&extra.op==='完成'){
-        const rate=data.vote.todayWork?.rate;
+      if(student&&op==='routine'&&extra.op==='完成'){
+        const rate=(data.todayWork||data.vote?.todayWork)?.rate;
         const done=data.tasks.some(t=>t.id===extra.item&&!t.personal&&t.status!=='待完成')||
           active==='我來幫忙'&&data.support?.history.some(r=>r.mine&&r.item===extra.item&&r.date.startsWith(data.today)&&r.status==='完成');
         if(done&&Number.isSafeInteger(rate)&&rate>=0)
           status.textContent+=rate?' · 這項值日為全班增加 '+rate+' 點':' · 今天不加點';
       }
       if(op==='passTask')active='自主求助';
-      draw();if(op==='v4'||op==='trackRoutine'||student&&data.vote&&['routine','personal'].includes(op))box.scrollTop=0;
-    }catch(e){status.textContent=e.message;if(!data)auth={}}
-    finally{busy=false;form.inert=nav.inert=body.inert=false}
+      if(loadTab)active=loadTab;
+      draw();if(loadTab||op==='v4'||op==='trackRoutine'||student&&(data.quick||data.vote)&&['routine','personal'].includes(op))box.scrollTop=0;
+      if(loadTab&&active!==loadTab)status.textContent='本班尚未開放'+loadTab;
+    }catch(e){status.textContent=e.message+(op==='routine'?'，請按更新核對後再操作。':'');if(!data)auth={}}
+    finally{
+      if(trigger?.isConnected)trigger.textContent=label;
+      busy=false;box.removeAttribute('aria-busy');form.inert=nav.inert=body.inert=false;
+    }
   }
   form.onsubmit=e=>{
     e.preventDefault();

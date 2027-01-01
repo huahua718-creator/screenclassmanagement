@@ -14,6 +14,10 @@
 .cd-line select.pending{background:#fff0d1}
 .campus-desk nav button{flex:1;white-space:nowrap}
 #cdMessage{color:#075c52}
+.campus-desk[aria-busy=true] #cdMessage{padding:10px 14px;border-radius:10px;background:#e0f4ed;color:#124945}
+.campus-desk[aria-busy=true] #cdMessage::before{content:'';display:inline-block;width:.8em;height:.8em;margin-right:.6em;border:.15em solid #97cac1;border-top-color:#075c52;border-radius:50%;vertical-align:middle}
+@media(prefers-reduced-motion:no-preference){.campus-desk[aria-busy=true] #cdMessage::before{animation:cd-wait .85s linear infinite}}
+@keyframes cd-wait{to{transform:rotate(360deg)}}
 .cd-brief{display:grid;gap:8px;padding:16px 0;color:#22304a;overflow-wrap:anywhere;font-size:17px;line-height:1.5}
 .cd-brief .brief-banner{display:grid;gap:4px;padding:16px;border-radius:16px;background:#155852;color:white}
 .brief-banner strong{font-size:clamp(17px,4vw,24px)}

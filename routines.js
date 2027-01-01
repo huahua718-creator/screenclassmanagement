@@ -100,6 +100,7 @@ function initRoutines(sync) {
     for(const row of el('routineTimes').children) row.classList.toggle('active',Number(row.dataset.start)===current?.start);
   }
   function submit(item,op,pass=''){
+    status.textContent='正在回報「'+item.label+'」…';
     sync({action:'changeRoutine',item:item.id,op,pass,day:state.today,workVersion:state.routine.version});
   }
   function ask(item,op){
@@ -199,6 +200,6 @@ function initRoutines(sync) {
   setInterval(tick,1000);
   return {update,locked(busy){
     list.inert=el('workTabs').inert=el('workRefresh').disabled=busy;
-    if(busy)status.textContent='同步中…';
+    if(busy&&!status.textContent.startsWith('正在回報'))status.textContent='同步中…';
   },error(msg){failed=true;status.textContent=msg+'，請按更新確認結果';tick();}};
 }

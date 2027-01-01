@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2027.01.01.5';
+const CLASS_RELEASE_ = '2027.01.01.6';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1486,10 +1486,25 @@ function holidayPlan_(plan,c,rows){
   if(plan.days.some(d=>d.temporary))plan.revision=routineDigest_([plan.revision,plan.days]);
 }
 function classPlanner_(input, boundBook) {
+  // Only durations and fixed operation names reach the execution log.
+  const timed=!boundBook&&['campusDesk','getClassPlanner','changeRoutine'].includes(input.action);
+  const stages={},started=Date.now();
+  let last=started;
+  function mark(name){
+    if(!timed)return;
+    const now=Date.now();stages[name]=now-last;last=now;
+  }
+  const combined=input.action==='campusDesk'&&input.op==='reportRoutine';
+  const quick=input.action==='campusDesk'&&input.quick===true&&!boundBook&&(
+    !input.op||input.op==='read'||(input.mode==='student'&&['offerSupport','takeSupport','returnSupport'].includes(input.op)));
+  const receipt=combined&&input.quick===true&&input.mode==='student'&&input.operation==='完成';
+  const path=quick?'desk.quick':combined?'routine.report':input.action;
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    mark('lock');
     const book=boundBook||getClassSpreadsheet();
+    mark('book');
     const staffRead=input.action==='campusDesk'&&input.mode!=='student'&&(!input.op||input.op==='read');
     const ss=!boundBook&&['getClassPlanner','changeRoutine','campusDesk'].includes(input.action)?plannerBook_(book,staffRead):book;
     const basicOnly=!!boundBook&&input.basicOnly===true;
@@ -1566,13 +1581,16 @@ function classPlanner_(input, boundBook) {
       return {success:true};
     }
     let campus,identity,routineTabs;
-    const combined=input.action==='campusDesk'&&input.op==='reportRoutine';
     try{
       routineTabs=routineTabs_(tab);
-      campusTabs_(tab,ss,basicOnly);
+      const boardOnly=!boundBook&&(receipt||input.action==='getClassPlanner'||input.action==='changeRoutine');
+      campusTabs_(tab,ss,basicOnly,quick,boardOnly);
+      mark('sheets');
       if(boundBook)return {success:true};
       campus=campusData_(ss,today);
       campus.staffRead=staffRead;
+      campus.quick=quick;
+      mark('classData');
       if(input.action==='campusDesk'){
         identity=campusIdentity_(input,permissions,campus);
         if(identity.seat&&(!input.op||input.op==='read'))campus.onlySeat=identity.seat;
@@ -1587,6 +1605,7 @@ function classPlanner_(input, boundBook) {
         }
       }
       if(campus.cfg['自動收件']==='自動')acceptWork_(campus,campus.candidates.map(w=>w.date+'|'+w.title));
+      mark('authAndIntake');
     }catch(e){
       if(boundBook||input.action==='campusDesk'||input.action==='changeRoutine')throw e;
       campus={error:String(e.message||e)};
@@ -1630,16 +1649,23 @@ function classPlanner_(input, boundBook) {
       return result;
     }
     const state=view();
+    mark('schedule');
     function withRoutines(current){
       current.homeworkEnabled=true;
       current.individualOfficers=campus.officersConfigured??(officerRows_(permissions).length>0);
       try {
         current.routine=routines_(routineTabs,current,input,permissions,campus,identity);
+        mark('routine');
         if(campus.error)current.campusError=campus.error;
         else{
-          const works=workStats_(campus),week=campusWeek_(campus,current,works);
+          const works=workStats_(campus);
+          mark('homework');
+          const week=campusWeek_(campus,current,works);
+          mark('weekAndCity');
           current.campus=campusHome_(current,campus,works,week);
-          const desk=identity&&campusDesk_(combined?{op:'read'}:input,campus,current,permissions,identity,works,week);
+          const desk=receipt?routineReceipt_(campus,current,identity):
+            identity&&campusDesk_(combined?{op:'read'}:input,campus,current,permissions,identity,works,week);
+          mark('desk');
           if(desk)desk.canReportRoutine=true;
           if(!identity||identity.teacher||combined||input.op==='passTask'){
             try{syncTeacherDay_(campus,current,identity?.teacher?desk:null,input)}
@@ -1648,6 +1674,7 @@ function classPlanner_(input, boundBook) {
               if(identity?.teacher)desk.briefError='摘要同步失敗，請檢查「教師班務追蹤」並重新整理。';
             }
           }
+          mark('summary');
           if(combined&&input.withBoard===true)desk.board=current;
           if(identity)return desk;
         }
@@ -1695,7 +1722,11 @@ function classPlanner_(input, boundBook) {
     log.getRange(log.getLastRow()+1,1,1,8).setNumberFormat('@').setValues([row.map(x=>x.startsWith('=')?"'"+x:x)]);
     SpreadsheetApp.flush();
     return withRoutines(next);
-  } finally { lock.releaseLock(); }
+  } finally {
+    lock.releaseLock();
+    if(timed&&typeof console!=='undefined'&&typeof console.info==='function')
+      console.info(JSON.stringify({type:'planner.ms',path,total:Date.now()-started,stages}));
+  }
 }
 
 function plannerRole_(codes, pass) {
@@ -1901,6 +1932,9 @@ function routines_(tabs,state,input,permissions,campus,who){
     if(!item||input.day!==state.today||input.workVersion!==version()) throw Error('班務已更新，請重新整理再操作');
     const access={};
     const support=campus?.assists?.get(item.id);
+    if(who?.seat&&input.quick===true&&
+        (item.group!=='值日'||item.duty||(!ownsDuty_(item,who.seat)&&item.support!=='支援中')))
+      throw Error('請由指定值日生或接手同學回報');
     let role;
     if(input.op==='完成'&&item.support==='支援中'){
       if(input.mode==='student'){
@@ -2080,7 +2114,7 @@ function homework_(ss,permissions,input,today){
 }
 
 // V3.5–3.6. Keep identity and history inside the bound class.
-function campusTabs_(tab,ss,basicOnly=false){
+function campusTabs_(tab,ss,basicOnly=false,quick=false,boardOnly=false){
   function extend(name,col,labels){
     const s=ss.getSheetByName(name),r=s.getRange(1,col,1,labels.length);
     const before=r.getDisplayValues()[0];
@@ -2093,6 +2127,9 @@ function campusTabs_(tab,ss,basicOnly=false){
   extend('作息時間',7,['情境（到校／上課／午餐／午休／打掃／放學）']);
   if(basicOnly)return;
   function create(name,headers,rows=[]){
+    if((quick||boardOnly)&&['班級議會','自治專案'].includes(name))return;
+    if(quick&&name==='班務導航')return;
+    if(boardOnly&&['學期成長','議事設定','班級提案','異常回報','自主紀錄'].includes(name))return;
     tab(name,headers,s=>{
       s.getRange(2,1,s.getMaxRows()-1,headers.length).setNumberFormat('@');
       if(rows.length)s.getRange(2,1,rows.length,headers.length).setValues(rows);
@@ -2139,6 +2176,8 @@ function campusTabs_(tab,ss,basicOnly=false){
     ['設備','總務股長','職務或幹部代號，空白交教師'],['掃具','衛生股長','職務或代號'],['作業','學藝股長','職務或代號'],['班務','班長','職務或代號'],['互助','副班長','職務或代號'],
     ['挑戰開票','自動','自動（週二起）／開票／暫停'],['挑戰門檻','1','最低參與人數'],...stewardSettings_()]);
   create('求助與交接',['編號','時間','類型','內容','提出者','指定代號','狀態','更新時間','處理紀錄','班務編號','處理者']);
+  create('班級週報',['週一','作業完成','應交','曾缺交','已補交','班務完成','已記錄任務','成長點數','更新日','幹部完成','幹部任務']);
+  if(quick)return;
   create('每週挑戰',['名稱','指標','目標','成就名稱','開放／停用'],[
     ['一起把事情做好','班務次數','15','行動之星','開放'],['合作無間','互助次數','3','互助之星','開放'],['自主管理','幹部次數','5','自治之星','開放'],['每日進步','班務點數','100','成長之星','開放']]);
   create('挑戰票箱',['週一','候選快照','已投座號','累計票數','當選挑戰','達標日期','開票狀態']);
@@ -2169,7 +2208,6 @@ function campusTabs_(tab,ss,basicOnly=false){
     ['作業互助','本週作業率','95','藏書'],['眾志成城','累積點數','500','彩旗'],['民主第一步','完成建設','1','紀念碑']]);
   create('班級回憶館',['任務識別','日期','共同任務','獎勵','目標','類型']);
   create('校園建設',['建築','建設造價','解鎖日期'],[['櫻花亭','20',''],['天空書屋','30',''],['星空觀測站','150','']]);
-  create('班級週報',['週一','作業完成','應交','曾缺交','已補交','班務完成','已記錄任務','成長點數','更新日','幹部完成','幹部任務']);
 }
 function campusRead_(ss,name,width){return ss.consume?.(name,width)??classRows_(ss.getSheetByName(name),width)}
 function campusAppend_(s,rows){
@@ -2961,7 +2999,8 @@ function campusWeek_(c,state,works){
   update(sheet,weeks,row);
   c.weekHistory=weeks.slice(-6).map(r=>r.map(String));
   c.dailyHistory=past;
-  try{state.sky=skyWorld_(c,past,state,works)}catch(e){state.skyError=String(e.message||e)}
+  if(c.quick)c.quickWork=c.cfg['浮空校園']==='關閉'?null:{done:snapshot[1],total:snapshot[2],rate:Number(snapshot[5])};
+  else try{state.sky=skyWorld_(c,past,state,works)}catch(e){state.skyError=String(e.message||e)}
   // Share only class totals and the rate frozen for this date.
   if(state.sky?.vote)state.sky.vote.todayWork={done:snapshot[1],total:snapshot[2],rate:Number(snapshot[5])};
   return {row,points,goal:num('共同目標',100),reward:c.cfg['共同獎勵']||''};
@@ -3043,6 +3082,7 @@ function serviceDesk_(c,who,input,stamp,items){
 function campusHome_(state,c,works,week){
   const {cfg,num}=c;
   const {self,tickets}=c;
+  if(c.quick)return {tomorrow:c.records.filter(r=>normalizeDateStr(r[4])===planDate_(c.today,1)).map(r=>r[3]).slice(-12)};
   const guide=campusRead_(c.ss,'班務導航',5).filter(r=>/^([01]\d|2[0-3]):[0-5]\d$/.test(r[0])&&r[4]!=='停用').sort((a,b)=>b[0].localeCompare(a[0]));
   const profile=Object.fromEntries(campusRead_(c.ss,'城市名片',2));
   if(state.sky)state.sky.profile=profile;
@@ -3129,7 +3169,7 @@ function syncTeacherDay_(c,state,desk,input){
     [p[0],p[1]].includes(t.duty)&&p[1]!==p[11]&&p[11]&&dutyOwner_(p,c)===p[11]));
   const work=desk?desk.works.filter(w=>w.date===today):state.campus.progress;
   const submitted=work.reduce((n,w)=>n+w.done,0),due=work.reduce((n,w)=>n+w.total,0);
-  const points=state.sky?.vote?.todayWork;
+  const points=c.quick?c.quickWork:state.sky?.vote?.todayWork;
   const summary=['班務 '+done+' / '+items.length, due?'作業收取 '+submitted+' / '+due:'今日無收件',
     '互助 '+helped+' 次','代理 '+acting+' 項','交接 '+handoffs+' 次',
     points?'班務 '+done*points.rate+' 點':''].filter(Boolean).join(' · ');
@@ -3174,6 +3214,14 @@ function syncTeacherDay_(c,state,desk,input){
     count:watch.filter(t=>t.reason).length+alerts.reduce((n,r)=>n+r.n,0),
     recent:rows.filter(r=>r[0]<today&&r[1]).slice(-6).reverse().map(r=>[r[0],r[1],JSON.parse(r[2]||'[]').map(p=>p.label)])};
 }
+// Return only the changed student's tasks and support state. The public board
+// still uses the full daily calculation, including votes and unlocks.
+function routineReceipt_(c,state,who){
+  const {items,version}=state.routine;
+  return {success:true,receipt:true,today:c.today,workVersion:version,
+    duties:items.filter(t=>t.group==='值日'&&!t.duty&&ownsDuty_(t,who.seat)),
+    todayWork:state.sky?.vote?.todayWork,support:supportView_(c,who,items)};
+}
 function campusDesk_(input,c,state,permissions,who,works,week){
   const {ss,today,cfg,num}=c,{role,seat,staff,teacher}=who;
   const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
@@ -3187,9 +3235,10 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   if(op==='challengeVote'&&!seat)throw Error('請由學生投票');
   out.service=serviceDesk_(c,who,input,stamp,items);
   out.support=supportView_(c,who,items);
-  out.challenge=challenge_(c,state,week,seat,op==='challengeVote'?input:null);
+  if(c.quick){out.quick=true;out.todayWork=c.quickWork}
+  else out.challenge=challenge_(c,state,week,seat,op==='challengeVote'?input:null);
   if(op==='v4')out.hub=hubDesk_(c,state,who,input,stamp);
-  else if(op==='read'){
+  else if((op==='read'&&(!c.quick||teacher))||(!c.quick&&input.expandDesk===true)){
     try{out.hub=hubDesk_(c,state,who,{},stamp)}catch(e){out.hubError='請檢查議會、專案及學期成長資料'}
   }
   if(op==='trackRoutine'&&teacher||['v4','ask','handleHelp','passTask','challengeVote','offerSupport','takeSupport','returnSupport'].includes(op)){
@@ -3415,6 +3464,7 @@ function hubDesk_(c,state,who,input,stamp){
   const records=read('學期成長',6).filter(r=>r[0]);
   const last=records.filter(r=>r[3]==='新學期').pop();
   const term=last?.[0]||'第一學期',start=last?.[1]||'';
+  if(c.quick)return {partial:true,studentCenter:true,holidayDuty:true,term,start,seats,profile};
   const decode=(name)=>read(name,8).map((r,index)=>r[0]?{id:r[0],term:r[1],date:r[2],name:r[3],...JSON.parse(r[6]),rev:routineDigest_(r),index}:null).filter(Boolean);
   const projects=decode('自治專案'),meetings=decode('班級議會');
   const activity=state.sky?.city?.events||[];
