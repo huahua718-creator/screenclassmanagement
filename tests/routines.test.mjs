@@ -8,6 +8,26 @@ for(const f of ['Code.gs','routines.js']) vm.runInContext(readFileSync(new URL('
 const state={today:'2026-12-22',revision:'a',grid:['語','數','','','','','英'],days:[{date:'2026-12-22',assigned:['代班A','B']}]};
 const slots=[['第二節','09:10','09:50','2','',''],['第一節','8:20','09:00','1','2','帶尺']];
 const items=[['值日','擦黑板','24','打掃','1'],['值日','午餐','135','',''],['每日','作業','','',''],['放學','電燈','','','']];
+test('one-day weekend duty respects explicit weekdays, duplicates and next normal shift',()=>{
+ const c={seats:['01','02'],absent:[]},date='2027-01-02';
+ const next={date:'2027-01-04',assigned:['02 號']};
+ const plan={today:date,days:[next],skipped:[],revision:'a'};
+ const row=[date,'01','啟用'];
+ ctx.holidayPlan_(plan,c,[row]);
+ const d=ctx.routineDay_(plan,slots,[...items,['值日','返校整理','','','1']]);
+ assert.equal(d.off,false);
+ assert.equal(d.items.length,1);
+ assert.equal(d.items[0].owner,'01 號');
+ assert.equal(plan.days[1],next);
+ const duplicate={today:date,days:[next],skipped:[]};
+ ctx.holidayPlan_(duplicate,c,[row,row]);
+ assert.equal(duplicate.days.length,1);
+ assert.match(duplicate.warning,/重複/);
+ const normal={today:next.date,days:[next],skipped:[]};
+ ctx.holidayPlan_(normal,c,[[next.date,'01','啟用']]);
+ assert.equal(normal.days.length,1);
+ assert.equal(normal.days[0],next);
+});
 test('weekly grid, prep, break and dismissal boundaries in Taipei',()=>{
  const d=ctx.routineDay_(state,slots,items);
  assert.equal(d.slots[0].subject,'數');

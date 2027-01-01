@@ -75,7 +75,7 @@ function prepareTrial(){
   trialEl('trialStudent').onclick=()=>campusDesk(true,'我的校園生活');
   trialEl('trialStatus').onclick=()=>checkTrial(true);
   if(userRole==='teacher'){
-    trialEl('teacherStudents').hidden=trialEl('teacherCampus').hidden=false;
+    trialEl('teacherBrief').hidden=trialEl('teacherStudents').hidden=trialEl('teacherCampus').hidden=false;
     trialEl('workDesk').dataset.individual='true';
     trialEl('teacherCampus').insertAdjacentHTML('afterend','<button class="mobile-btn-card" onclick="trialNotice()"><h3>新增班級提醒</h3><p>輸入今日任務、作業或考試，同步至大屏</p></button>');
   }

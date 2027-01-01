@@ -10,6 +10,7 @@ const engine=new Script(readFileSync(new URL('./Code.gs',import.meta.url),'utf8'
   getClassSpreadsheet=()=>book;
   projectPlanner_=projectPlan;
   validateStudentLogin=studentLogin;
+  if(typeof loginInBook_==='function')loginInBook_=(_,seatNo,pwd)=>studentLogin({seatNo,pwd});
   markSingleStudentCompleted=clearMissing;
   function formatDate(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
   Object.assign(globalThis,{sampleNames,sampleLooks,sampleMissing,sampleTasks});

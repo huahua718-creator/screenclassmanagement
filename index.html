@@ -3209,7 +3209,7 @@ function initPlanner() {
     const classes=state.grid.filter((name,i)=>i%5===day && name);
     card(schedule,day>4?'週末 · 查看本週':classes.slice(0,3).join('、')+(classes.length>3?'…':'')||'查看本週');
     const first=state.days[0];
-    card(duty,first ? (first.date===state.today?'今日 ':first.date.slice(5)+' ')+first.assigned.slice(0,3).join('、')+(first.assigned.length>3?'…':'') : '查看輪值設定');
+    card(duty,first ? (first.date===state.today?'今日 ':first.date.slice(5)+' ')+(first.temporary?'臨時排班 ':'')+first.assigned.slice(0,3).join('、')+(first.assigned.length>3?'…':'') : '查看輪值設定');
     if (!panel.open) return;
     content.replaceChildren();
     picked=null;
@@ -3261,9 +3261,10 @@ function initPlanner() {
       state.days.forEach((d,i)=>{
         const row=node('div','','shift-row');
         row.append(node('b',d.date.slice(5)+' 週'+'日一二三四五六'[new Date(d.date).getUTCDay()]));
+        if(d.temporary)row.append(node('strong','假日臨時排班'));
         for(const who of d.assigned) {
-          const item=node(i?'span':'button',who,i?'':'primary');
-          if(!i) item.onclick=()=>absence(d,who);
+          const item=node(i||d.temporary?'span':'button',who,i||d.temporary?'':'primary');
+          if(!i&&!d.temporary) item.onclick=()=>absence(d,who);
           row.append(item);
         }
         if(d.absent.length) row.append(node('small','已缺席 '+d.absent.join('、')));
@@ -3338,6 +3339,23 @@ function initPlanner() {
   }
   const routine=typeof initRoutines==='function'?initRoutines(sync):null;
   el('homeRefresh').addEventListener('click',()=>sync());
+  let lastSync=0;
+  function acceptPlanner(r,message=''){
+    state=r;lastSync=Date.now();
+    el('workDesk').hidden=!r.homeworkEnabled;
+    el('workDesk').classList.toggle('campus-entry',!!r.campus);
+    el('campusBar').hidden=el('myCampus').hidden=!r.campus;
+    el('workDesk').dataset.individual=String(!!r.individualOfficers);
+    routine?.update(r,message);
+  }
+  window.acceptRoutineBoard=r=>{
+    if(busy||confirmBox.open||!r?.success||!r.revision||!r.routine)return false;
+    acceptPlanner(r);render();return true;
+  };
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&Date.now()-lastSync>15000&&!document.querySelector('dialog[open]')&&
+       el('mainScreen').classList.contains('home'))sync();
+  });
   async function sync(change) {
     if(busy||confirmBox.open) return;
     busy=true;
@@ -3349,13 +3367,8 @@ function initPlanner() {
       const work=change?.action==='changeRoutine';
       const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
-      state=r;
       if(!change&&!trialMode&&!isDemoMode())reportPlatformActivity().catch(()=>{});
-      el('workDesk').hidden=!r.homeworkEnabled;
-      el('workDesk').classList.toggle('campus-entry',!!r.campus);
-      el('campusBar').hidden=el('myCampus').hidden=!r.campus;
-      el('workDesk').dataset.individual=String(!!r.individualOfficers);
-      routine?.update(r,work?(trialMode?'試用班已同步':'已同步至試算表'):'');
+      acceptPlanner(r,work?(trialMode?'試用班已同步':'已同步至試算表'):'');
       render(change&&!work?change.kind+(trialMode?'已同步至試用班':'已同步至試算表'):'');
     }catch(e){
       routine?.error(e.message);

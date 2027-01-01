@@ -36,6 +36,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
       const sheet=edit.name;
       action(root,'‹ 返回管理中心',()=>{h.editor=null;go(name)});
       put(root,'strong',sheet==='Students'?'學生名冊':sheet);
+      if(sheet==='假日臨時排班')put(root,'small','每個假日一列，日期填 yyyy-mm-dd，座號以逗號分隔。只改指定日，不消耗輪值。取消請選停用。');
       put(root,'small',window.inV4Trial?'一次儲存一列。變更同步到本試用班。':'一次儲存一列。變更會同步到班級試算表。');
       rows.forEach((r,i)=>{
         const fresh=add&&i===rows.length-1;
@@ -46,7 +47,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
           const fields=r.map((v,j)=>{
             if(j<first&&!fresh)return null;
             const pin=sheet==='幹部名冊'&&j===2;
-            const el=field(d,headers[j],choices[i][j],v,pin?'password':'text');
+            const el=field(d,headers[j],choices[i][j],v,pin?'password':sheet==='假日臨時排班'&&j===0?'date':'text');
             if(pin)el.placeholder=fresh?'至少 8 碼':'留白保留原碼';
             return el;
           });
@@ -65,6 +66,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
     else tile(grid,'學生管理中心',h.seats.length+' 位 · 匯入、造型與登入卡',()=>go('學生管理中心'));
     for(const [label,hint,sheet] of [
       ['幹部名冊','角色、權限與代理'],
+      ...(h.holidayDuty?[['假日臨時排班','指定單日值日生，保留原輪值順序']]:[]),
       ['班級課表','週一到週五'],['作息時間','上課與下課'],
       ['班務工作','值日與分工'],['班務導航','各時段提醒'],
       ['自治設定','收件與點數'],['議事設定','審核與投票'],

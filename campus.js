@@ -14,11 +14,16 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
   form.secret.placeholder=student?'學生密碼':'教師或幹部通行碼';
   form.secret.setAttribute('aria-label',form.secret.placeholder);
   status.textContent='閒置兩分鐘會自動登出，離開前請按登出。';
-  let auth={},data,timer,active=initial,busy=false,dirty=false;
+  let auth={},data,timer,active=initial,busy=false,dirty=false,lastRead=0;
+  const resume=()=>{
+    if(!document.hidden&&box.open&&data?.teacher&&active==='摘要'&&!busy&&Date.now()-lastRead>15000)run();
+  };
+  document.addEventListener('visibilitychange',resume);
   const idle=()=>{clearTimeout(timer);timer=setTimeout(()=>box.close(),120000)};
   box.onpointerdown=box.onkeydown=idle;
   q('#cdExit').onclick=()=>box.close();
   box.onclose=()=>{
+    document.removeEventListener('visibilitychange',resume);
     clearTimeout(timer);box.remove();auth={};data=null;
     if(dirty&&(document.getElementById('workDesk').offsetParent||document.getElementById('skyHome')?.offsetParent))document.getElementById('homeRefresh').click();
   };
@@ -514,12 +519,14 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     status.textContent='同步中…';
     try{
       const day=data?.today;
-      if(op==='routine'){
+      const combined=op==='routine'&&data?.canReportRoutine;
+      if(op==='routine'&&!combined){
         const r=await callGAS('changeRoutine',{...auth,...extra,day});
         if(!r?.success)throw Error(r?.error||'未能完成');
         if(!box.open)return;
       }
-      const request=()=>callGAS('campusDesk',{...auth,day,...(op==='routine'?{}:{op,...extra})});
+      const request=()=>callGAS('campusDesk',{...auth,day,...(combined?
+        {...extra,operation:extra.op,op:'reportRoutine',withBoard:!!window.acceptRoutineBoard}:op==='routine'?{}:{op,...extra})});
       let result;
       try{result=await request()}catch(e){result={success:false,error:e.message}}
       if(op==='read'&&!result?.success&&/鎖定逾時|lock timeout|timed out waiting for lock/i.test(result?.error)){
@@ -531,6 +538,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       if(!box.open)return;
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
       if(op!=='read'&&!(op==='v4'&&extra.cmd==='edit'))dirty=true;
+      lastRead=Date.now();
+      if(combined&&result.board&&window.acceptRoutineBoard?.(result.board))dirty=false;
       if(!result.hub&&data?.hub)result.hub=data.hub;
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);
