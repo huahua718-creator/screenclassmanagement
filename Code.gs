@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2026.12.28.7';
+const CLASS_RELEASE_ = '2027.01.01.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -2739,6 +2739,8 @@ function campusWeek_(c,state,works){
   const row=[week,sum(work,'done'),sum(work,'total'),sum(work,'missing'),sum(work,'late'),sum(days,1),sum(days,2),points,today,sum(days,3),sum(days,4)];
   update(sheet,weeks,row);
   try{state.sky=skyWorld_(c,past,state,works)}catch(e){state.skyError=String(e.message||e)}
+  // Share only class totals and the rate frozen for this date.
+  if(state.sky?.vote)state.sky.vote.todayWork={done:snapshot[1],total:snapshot[2],rate:Number(snapshot[5])};
   return {row,points,goal:num('共同目標',100),reward:c.cfg['共同獎勵']||''};
 }
 function deskOwner_(c,id){
@@ -2957,6 +2959,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
     out.lunch=c.seats.length-c.absent.length;
   }
   const alerts=campusAlerts_(works,today,state.monday,num('教師關注天數',3),num('每週關注次數',3));
+  out.workVersion=state.routine.version;
   if(seat){
     const done=campusRead_(ss,'自主紀錄',3).filter(r=>r[0]===today&&r[1]===seat).map(r=>r[2]);
     out.tasks=items.filter(t=>!t.duty&&(t.group!=='值日'||t.owner.split('、').some(x=>campusSeat_(x)===seat)))
@@ -2979,7 +2982,6 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   }else{
     out.tasks=items.filter(t=>teacher||staff&&t.owner.split('、').includes(staff[1])||
       who.rights.includes('班務確認')&&(!t.review||[staff?.[0],staff?.[1]].includes(t.review)));
-    out.workVersion=state.routine.version;
     out.works=works.filter(w=>!w.disabled&&(teacher||who.rights.some(k=>['收作業','補交'].includes(k))&&scopeWork_(staff,w.subject,w.owner,c.people,c.absent)))
       .map(({title,date,done,total,subject,owner})=>({title,date,done,total,subject,owner}));
     out.alerts=alerts.filter(r=>out.works.some(w=>w.title===r.title&&w.date===r.date)).map(r=>teacher?r:{...r,flag:false});

@@ -103,12 +103,25 @@ function skyBall(players,t){
 }
 const skyPlots=[[242,653],[1288,638],[1280,300]];
 
+function skyDailyGoal(work,remaining){
+  if(!work||!Number.isSafeInteger(remaining)||remaining<=0)return '';
+  const {done,total,rate}=work;
+  if(![done,total,rate].every(n=>Number.isSafeInteger(n)&&n>=0)||done>total)return '';
+  if(!rate)return '今天班務不計點';
+  const needed=Math.ceil(remaining/rate),available=total-done;
+  if(!available)return (total?'今日班務已完成':'今日無班務')+' · 依今日點數還需 '+needed+' 項';
+  if(needed>available)return '還需 '+needed+' 項班務 · 今天可做 '+available+' 項';
+  return '全班今天再完成 '+needed+' 項班務就能落成！';
+}
 function skyBuildProgress(vote){
   const winner=vote.options.find(option=>option.name===vote.winner);
   if(vote.status==='集資中'&&winner){
-    const remaining=Math.max(0,winner.cost-vote.balance);
+    // A reopened task can leave earlier spending above total earnings.
+    const net=Number.isSafeInteger(vote.earned)&&Number.isSafeInteger(vote.spent)?vote.earned-vote.spent:vote.balance;
+    const remaining=Math.max(0,winner.cost-net);
     return {title:winner.name+' 集資中 · 還差 '+remaining+' 點',
-      detail:'完成班務即可累積點數，湊足 '+winner.cost+' 點就會自動落成。',
+      remaining,goal:skyDailyGoal(vote.todayWork,remaining),
+      detail:(net<0?'先補足先前支出的 '+(-net)+' 點，':'')+'可用點數達 '+winner.cost+' 點就會自動落成。',
       value:vote.balance,max:winner.cost};
   }
   if(vote.nextAt){
@@ -290,6 +303,21 @@ function cityGuide(day,time,items,progress,current){
     '求助':day.open?'還有 '+day.open+' 件求助待處理':'','挑戰':v&&(v.pick?v.pick[0]+' · '+(v.done?'已達標':v.value+' / '+v.pick[2]):'每週挑戰 · '+v.status+' '+v.cast+' 票')};
   const key=[guide[2],'班務','作業','求助','挑戰'].find(k=>hints[k]);
   return {title:guide[1]+'導航',note:guide[3],key,detail:hints[key]||'目前沒有待辦'};
+}
+// Two files enter each row from opposite sides, centre seats first.
+function skyParade(index,count,t){
+  const rows=Math.ceil(count/15),cols=Math.ceil(count/rows);
+  const row=Math.floor(index/cols),n=Math.min(cols,count-row*cols);
+  const offset=index%cols-(n-1)/2,face=offset<=0?1:-1;
+  const spacing=Math.min(29,344/n),x=180+offset*spacing;
+  const y=98+(row+1)*94/rows;
+  const scale=Math.min(.68,spacing/39,1.27/rows);
+  const delay=row*.6/rows,travel=Math.max(0,1-(t-delay)/3);
+  const walking=travel>0,beat=Math.floor(t*4+index)%4;
+  const jump=t>=3.6&&t<8?Math.max(0,Math.sin((t-3.6)*5-Math.abs(offset)*.45-row))*10*scale:0;
+  const pose=walking?{kind:'walk',dx:face,dy:0,step:[0,3,0,-3][Math.floor(t*10+index)%4]}:
+    {kind:'talk',step:0,beat,gesture:t>=3.6&&t<8?'揮手':undefined};
+  return {x:x-face*202*travel,y,face,scale,jump,pose};
 }
 function createSkyCampus(){
   const el=id=>document.getElementById(id), root=el('skyHome'),map=el('skyActors'),ctx=map.getContext('2d');
@@ -662,30 +690,51 @@ function createSkyCampus(){
   function portrait(g,b,t){
     const r=pixel(g);
     const bg=g.createLinearGradient(0,0,0,200);
-    bg.addColorStop(0,'#232255');bg.addColorStop(1,'#985487');r(0,0,360,200,bg);
-    for(let i=0;i<90;i++)r((i*53)%360,(i*61)%126,1,1,'#fff3ce');
-    for(let i=0;i<5;i++){
-      const k=(t*.6+i*.32)%1;
-      for(let j=0;j<16;j++)r(38+i*70+Math.cos(j*.393)*34*k,35+i%2*29+Math.sin(j*.393)*32*k+k*k*12,2,2,['#ffda74','#ffa3c5','#77ffdf'][i%3]);
+    bg.addColorStop(0,'#181d55');bg.addColorStop(.48,'#f29ca1');r(0,0,360,200,bg);
+    const colors=['#ffda74','#ffa3c5','#77ffdf','#fff9cf'];
+    for(let i=0;i<90;i++)r((i*53)%360,(i*61)%90,1,1,'#fff3ce');
+    for(let i=0;i<36;i++){
+      const h=8+(i*37)%23;
+      r(i*10,96-h,11,h,'#474478');
+      for(let j=0;j<h-6;j+=6)r(i*10+3,99-h+j,4,2,j%4?'#ffd78e':'#918ada');
     }
-    g.save();g.translate(180,98);g.scale(.38,.38);building(g,b.id,0,0);g.restore();
-    r(0,96,360,104,'#4b507f');
-    const n=world.avatars.length,rows=Math.ceil(n/15),scale=Math.min(.82,1.8/rows);
-    for(let i=0;i<n;i++){
-      const row=Math.floor(i/15),cols=Math.min(15,n-row*15);
-      const x=180+(i%15-(cols-1)/2)*23,y=105+(row+1)*88/rows;
-      r(x-9,y-1,18,3,'#303053');
-      avatar(g,world.avatars[i],x,y-Math.max(0,Math.sin(t*5+i*.6))*5,scale*2,x>180?-1:1,{kind:'talk',beat:Math.floor(t*2+i)%4,step:0});
+    if(t>=3.6)for(let i=0;i<4;i++){
+      const k=((t-3.6)*.65+i*.32)%1;
+      for(let j=0;j<20;j++)for(let trail=0;trail<3;trail++){
+        const d=(k-trail*.04)*31;
+        r([40,102,258,320][i]+Math.cos(j*.314)*d,28+i%2*13+Math.sin(j*.314)*d+k*k*12,
+          trail?1:2,trail?1:2,trail?colors[i]:'#fff9cf');
+      }
     }
-    for(let i=0;i<58;i++)r(i*83%360,(i*19+28*t)%200,2,3,['#ffd450','#ff9cb9','#74eeff'][i%3]);
+    for(const side of [-1,1])for(let i=0;i<24;i++){
+      const y=54+Math.sin(i/24*Math.PI)*12,x=180+side*(40+6*i);
+      r(x-3,y,7,1,ink);r(x-1,y+1,3,4,colors[i%4]);
+    }
+    r(0,96,360,104,'#515480');
+    for(let i=0;i<8;i++){
+      r(0,96+i*14,360,1,'#7578a1');
+      for(let j=0;j<13;j++)r(j*32-i%2*16,97+i*14,1,13,'#444877');
+    }
+    r(0,93,360,4,'#ffdd91');
+    g.save();g.translate(180,96);g.scale(.46,.46);building(g,b.id,0,0,b);g.restore();
+    for(let i=0;i<world.avatars.length;i++){
+      const a=skyParade(i,world.avatars.length,t);
+      if(a.x< -18||a.x>378)continue;
+      r(a.x-15*a.scale,a.y-1,30*a.scale,3,'#303053');
+      avatar(g,world.avatars[i],a.x,a.y-a.jump,a.scale*2,a.face,a.pose);
+    }
+    if(t>=3.6)for(let i=0;i<64;i++)r(i*83%360+Math.sin(t*3+i)*4,(i*19+28*t)%200,2,3,colors[i%4]);
   }
   function paintFocus(){
     if(!focus||!panel.open)return;
     const {b,g,status,start}=focus;
     const guests=cast.filter(a=>a.id===b.id&&a.phase==='inside');
     if(start!=null){
-      portrait(g,b,animTime-start);
-      if(animTime-start>=10)openRoom(b);
+      const elapsed=paused?9:animTime-start;
+      portrait(g,b,elapsed);
+      const text=world.avatars.length+' 人共同建設 · '+(elapsed<3.6?'全班集合中':elapsed<8?'一起歡呼！':'落成紀念合照');
+      if(status.textContent!==text)status.textContent=text;
+      if(elapsed>=11)openRoom(b);
     }else{
       room(g,b.id,guests);
       const text=['賞花午茶','書香時光','星空探索'][b.id]+'　｜　'+guests.length+' / '+skyCapacity(b)+' 人在館內';
@@ -697,7 +746,7 @@ function createSkyCampus(){
     if(!panel.open)dialog('',[]);
     panel.querySelector('b').textContent=celebrate?world.title+' · '+b.name+'落成！':b.name+' · 建築特寫'+(b.style?'　Lv.'+b.level+' '+b.style:'');
     const body=panel.querySelector('section'),canvas=document.createElement('canvas');
-    canvas.width=360;canvas.height=200;canvas.className='sky-room';
+    canvas.width=celebrate?720:360;canvas.height=celebrate?400:200;canvas.className='sky-room';
     const status=document.createElement('strong'),bar=document.createElement('div');
     bar.className='sky-actions';
     body.replaceChildren(canvas,status,bar);
@@ -706,7 +755,8 @@ function createSkyCampus(){
     }
     focus={b,g:canvas.getContext('2d'),status,start:celebrate?animTime:null};
     if(celebrate){
-      status.textContent=b.date+'　全班 '+world.avatars.length+' 人共同建設';
+      focus.g.scale(2,2);
+      canvas.setAttribute('aria-label',b.name+'落成典禮');
       action('進入'+b.name,()=>openRoom(b));
       try{
         const audio=new AudioContext();
@@ -722,7 +772,7 @@ function createSkyCampus(){
     }else action('重播落成典禮',()=>openRoom(b,true));
     action('儲存紀念照',()=>{
       const photo=document.createElement('canvas');photo.width=1440;photo.height=904;
-      const g=photo.getContext('2d');g.scale(4,4);portrait(g,b,2);
+      const g=photo.getContext('2d');g.scale(4,4);portrait(g,b,9);
       g.fillStyle=ink;g.fillRect(0,200,360,26);g.fillStyle='white';g.textAlign='center';g.font='bold 10px sans-serif';
       g.fillText(world.title+' · '+b.name+'落成紀念　'+b.date,180,217,348);
       const link=document.createElement('a');link.download=b.name+'落成紀念.png';link.href=photo.toDataURL();link.click();
@@ -755,7 +805,7 @@ function createSkyCampus(){
     animTime+=dt;
     if(panel.open&&panel.querySelector('.city-page')){city.tick();return}
     if(panel.open&&focus){
-      cast=actors.map(a=>skyTrip(a,animTime,actors.length));
+      if(focus.start==null)cast=actors.map(a=>skyTrip(a,animTime,actors.length));
       paintFocus();return;
     }
     ctx.clearRect(0,0,map.width,map.height);
@@ -918,7 +968,7 @@ function createSkyCampus(){
     ['座位表',openSeating],['班級提醒',openReminders],['今日作息',click('livePeriod')],
     ['值日輪值',click('dutyCard')],['更新資料',click('homeRefresh')],
     ...Array.from(el('workTabs').children,b=>[b.textContent,()=>b.click()])]);
-  function ballotView(body,v,submit){
+  function ballotView(body,v,submit,openTasks){
     function add(parent,tag,text,cls=''){
       const node=document.createElement(tag);
       node.className=cls;node.textContent=text;parent.append(node);return node;
@@ -937,16 +987,27 @@ function createSkyCampus(){
       if(v.open&&v.until)notes.push('台北時間 '+v.until+' 截止');
       add(panel,'p',notes.join('　｜　'),'sky-timing');
     }
-    if(progress.detail){
+    if(progress.detail||openTasks){
       const summary=add(panel,'div','','sky-progress');
       add(summary,'strong',progress.title);
+      if(progress.goal)add(summary,'b',progress.goal,'sky-daily-goal');
       if(progress.max){
         const meter=add(summary,'progress','');
         meter.max=progress.max;
         meter.value=progress.value;
         meter.setAttribute('aria-label',progress.title);
       }
-      add(summary,'p',progress.detail);
+      if(progress.detail)add(summary,'p',progress.detail);
+      const work=v.todayWork;
+      if(progress.goal&&work.rate>0)
+        add(summary,'p',`每項班務 +${work.rate} 點，個人打卡不計點。`);
+      if(work&&Number.isSafeInteger(work.rate)&&work.rate>=0)
+        add(summary,'p',`今日全班完成 ${work.done} / ${work.total} 項 · 累積 ${work.done*work.rate} 點`);
+      if(openTasks){
+        const tasks=add(summary,'button','查看今日班務','sky-tasks');
+        tasks.type='button';
+        tasks.onclick=openTasks;
+      }
     }
     const cards=add(panel,'div','','sky-options');
     for(const b of v.options){
@@ -960,7 +1021,7 @@ function createSkyCampus(){
       else building(g,Math.floor((b.id-9)/12),150,224,{level:2+Math.floor((b.id-9)%12/4),style:b.name.split('・')[1]});
       add(card,'strong',b.name);
       add(card,'span',b.cost+' 點'+(b.votes==null?'':'　'+b.votes+' 票'));
-      if(won)add(card,'b',v.status==='集資中'?'還差 '+(b.cost-v.balance)+' 點':'已落成');
+      if(won)add(card,'b',v.status==='集資中'?'還差 '+progress.remaining+' 點':'已落成');
       else if(v.open)add(card,'b',b.cost<=v.balance?'可立即落成':'還差 '+(b.cost-v.balance)+' 點',b.cost<=v.balance?'sky-ready':'');
       if(submit&&v.open&&!v.voted){
         const btn=add(card,'button','投給'+b.name,'primary');
@@ -978,7 +1039,10 @@ function createSkyCampus(){
     if(world.vote||world.voteError){
       dialog('全班共同建設',[]);
       const s=el('skyDialog').querySelector('section');
-      if(world.vote)ballotView(s,world.vote);
+      if(world.vote)ballotView(s,world.vote,undefined,()=>{
+        el('skyDialog').close();
+        campusDesk(true,'任務',{fromConstruction:true});
+      });
       else s.textContent='請老師檢查建設投票設定。'+world.voteError;
       const project=skyProject(world);
       if(project){
@@ -1104,6 +1168,12 @@ function createSkyCampus(){
       meter.setAttribute('aria-label',buildProgress.title);
     }
     el('skyTarget').textContent=buildProgress.title;
+    if(buildProgress.goal){
+      const goal=document.createElement('span');
+      goal.className='sky-daily-goal';
+      goal.textContent=buildProgress.goal;
+      el('skyTarget').append(goal);
+    }
     const team=el('skyTeam'),duty=state.days.find(d=>d.date===state.today)?.assigned||[];
     team.replaceChildren();
     if(!duty.length)team.textContent='今天免輪值';

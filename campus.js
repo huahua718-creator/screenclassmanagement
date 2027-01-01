@@ -1,5 +1,5 @@
 // Shared classroom screen. Credentials live only for the open dialog.
-function campusDesk(student=false,initial=''){
+function campusDesk(student=false,initial='',{fromConstruction=false}={}){
   const box=document.createElement('dialog');
   box.className='work-dialog campus-desk';
   box.setAttribute('aria-label',student?'我的任務':'班務工作台');
@@ -30,11 +30,54 @@ function campusDesk(student=false,initial=''){
     const row=node('div','','cd-line');row.append(node('span',text),...controls);body.append(row);
   }
   function heading(text){body.append(node('h3',text))}
+  function showTaskTab(tab){
+    active=tab;
+    draw();
+    box.scrollTop=0;
+    const selected=nav.querySelector('.primary');
+    selected?.focus({preventScroll:true});
+  }
+  function constructionTasks(){
+    const v=data.vote,work=v.todayWork;
+    const rate=Number.isSafeInteger(work?.rate)&&work.rate>=0?work.rate:null;
+    const pending=data.tasks.filter(t=>t.status==='待完成'&&!t.duty);
+    const shared=pending.filter(t=>!t.personal);
+    const panel=node('div','','cd-impact');
+    const progress=skyBuildProgress(v);
+    panel.append(node('strong',progress.title));
+    if(progress.max){
+      const bar=node('progress','');
+      bar.max=progress.max;bar.value=progress.value;
+      bar.setAttribute('aria-label',progress.title);
+      panel.append(bar);
+    }
+    panel.append(node('div','全班可用 '+v.balance+' 點'+(rate===null?'':` · 今天已完成 ${work.done} / ${work.total} 項，累積 ${work.done*rate} 點`)));
+    if(rate===null)panel.append(node('div','班級未提供今日點數設定，完成後請查看全班進度。'));
+    else if(rate===0)panel.append(node('div','今天只記錄完成情況，不增加建設點數。'));
+    else if(shared.length){
+      const points=shared.length*rate;
+      const gap=progress.remaining==null?null:Math.max(0,progress.remaining-points);
+      panel.append(node('b',`完成剩下 ${shared.length} 項值日可再加 ${points} 點`+
+        (gap===null?'':gap?'，還差 '+gap+' 點':'，就能湊足建設費！')));
+    }
+    panel.append(button(fromConstruction?'返回建設進度':'查看建設進度',()=>showTaskTab('建設投票'),'cd-construction'));
+    body.append(panel);
+    heading(pending.length?'我還能做 '+pending.length+' 項':'今天沒有待辦班務');
+    const finished=data.tasks.filter(t=>t.status!=='待完成');
+    return {rate,rows:[...shared,...pending.filter(t=>t.personal),...finished],firstDone:finished[0]};
+  }
   function tasks(){
-    heading('今天的工作');
+    const impact=student&&data.vote&&window.SkyCampus?constructionTasks():null;
+    if(!impact)heading('今天的工作');
     if(!data.tasks.length)line('今天沒有指派工作。');
-    for(const t of data.tasks){
+    for(const t of impact?.rows||data.tasks){
+      if(t===impact?.firstDone)heading('已完成的班務');
       const controls=[];
+      if(impact){
+        const hint=t.personal?'個人打卡 · 不加點':impact.rate===null?'共同值日':
+          impact.rate===0?'值日 · 不加點':(t.status==='待完成'?'全班 +':'已計入 ')+impact.rate+' 點';
+        controls.push(node('small',hint,t.personal?'cd-private':'cd-points'));
+      }
       function act(op){return button(op,()=>run('routine',{item:t.id,op,workVersion:data.workVersion}))}
       if(t.status==='待完成'){
         if(t.personal)controls.push(button('我完成了',()=>run('personal',{id:t.id})));
@@ -326,7 +369,13 @@ function campusDesk(student=false,initial=''){
     nav.replaceChildren();body.replaceChildren();
     const tabs=[['摘要',data.teacher&&summary],['任務',tasks],['點名',data.roll&&roll],['回報',data.canReport&&report],['週報',data.teacher&&week]].filter(t=>t[1]);
     if(student&&data.avatar&&window.SkyCampus)tabs.splice(1,0,['我的造型',()=>SkyCampus.editor(body,data.avatar,(look,preference)=>run('avatar',{look,preference}),data.preference)]);
-    if(student&&data.vote&&window.SkyCampus)tabs.splice(1,0,['建設投票',()=>SkyCampus.ballotView(body,data.vote,choice=>run('vote',{choice,version:data.vote.version}))]);
+    if(student&&data.vote&&window.SkyCampus){
+      tabs.splice(1,0,['建設投票',()=>SkyCampus.ballotView(body,data.vote,
+        choice=>run('vote',{choice,version:data.vote.version}),()=>{
+          fromConstruction=true;
+          showTaskTab('任務');
+        })]);
+    }
     if(student&&data.life&&window.SkyCampus?.lifePanel)tabs.splice(1,0,['我的校園生活',()=>SkyCampus.lifePanel(body,data,run,()=>box.close())]);
     if(data.council){
       if(!student)tabs.unshift(['工作中心',officerHome]);
@@ -388,8 +437,15 @@ function campusDesk(student=false,initial=''){
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);
       status.textContent=data.role+'　'+(op==='read'?'已更新':window.inV4Trial?'試用班已同步':'已同步至試算表');
+      if(student&&data.vote&&op==='personal')status.textContent+=' · 已打卡，不增加建設點數';
+      if(student&&data.vote&&op==='routine'&&extra.op==='完成'){
+        const rate=data.vote.todayWork?.rate;
+        const done=data.tasks.some(t=>t.id===extra.item&&!t.personal&&t.status!=='待完成');
+        if(done&&Number.isSafeInteger(rate)&&rate>=0)
+          status.textContent+=rate?' · 這項值日為全班增加 '+rate+' 點':' · 今天不加點';
+      }
       if(op==='passTask')active='自主求助';
-      draw();if(op==='v4')box.scrollTop=0;
+      draw();if(op==='v4'||student&&data.vote&&['routine','personal'].includes(op))box.scrollTop=0;
     }catch(e){status.textContent=e.message;if(!data)auth={}}
     finally{busy=false;form.inert=nav.inert=body.inert=false}
   }

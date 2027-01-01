@@ -27,6 +27,28 @@ test('trial starts with real V4 views, matched assignments, sample city and 30 a
   campus({...auth,op:'vote',choice:vote.options[0].id,version:vote.version});
   assert.equal(run('getClassPlanner').sky.vote.cast,1);
 });
+test('student construction progress uses the saved daily rate and excludes personal check-ins',()=>{
+  for(const rate of [0,7]){
+    const {state,run}=setup();
+    const auth={mode:'student',seatNo:'01',pwd:'1234'};
+    const day=taipei().slice(0,10);
+    state.sheets['班務日結'].push([day,0,0,0,0,String(rate)]);
+    const view=run('campusDesk',auth);
+    assert.ok(view.workVersion);
+    assert.equal(view.vote.todayWork.rate,rate);
+    const id=view.tasks.find(t=>t.personal).id;
+    const checked=run('campusDesk',{...auth,day,op:'personal',id});
+    assert.equal(checked.vote.earned,view.vote.earned);
+    const work=run('getClassPlanner').routine.items.find(t=>!t.duty);
+    const request={...auth,day,workVersion:view.workVersion,item:work.id,op:'完成'};
+    run('changeRoutine',request);
+    assert.throws(()=>run('changeRoutine',request),/班務已更新/);
+    const after=run('campusDesk',auth);
+    assert.equal(after.vote.earned-view.vote.earned,rate);
+    assert.equal(after.vote.todayWork.done,1);
+    assert.equal(after.vote.todayWork.total,view.vote.todayWork.total);
+  }
+});
 test('teacher permissions and current staff grants are enforced server-side',()=>{
   const {run,passwords,campus}=setup();
   const info=campus({op:'v4',cmd:'edit',sheet:'幹部名冊'}).hub.editor;

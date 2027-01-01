@@ -20,6 +20,32 @@ test('construction progress distinguishes voting, funding and scheduled reopenin
  assert.equal(waiting.max,undefined);
 });
 
+test('daily construction goal rounds up and distinguishes available work from a longer goal',()=>{
+ const vote={options:[{name:'天空書屋',cost:30}],winner:'天空書屋',balance:10,status:'集資中'};
+ const goal=(rate,done=0,total=3,extra={})=>g.skyBuildProgress({...vote,todayWork:{rate,done,total},...extra}).goal;
+ assert.match(goal(10),/再完成 2 項班務就能落成/);
+ assert.match(goal(7),/再完成 3 項/);
+ assert.match(goal(7,2),/還需 3 項班務 · 今天可做 1 項/);
+ assert.match(goal(7,3),/今日班務已完成/);
+ assert.match(goal(7,0,0),/今日無班務/);
+ assert.match(goal(0),/不計點/);
+ assert.match(goal(10,0,5,{balance:0,earned:10,spent:25}),/再完成 5 項/);
+ assert.equal(goal(10,4),'');
+ assert.equal(g.skyBuildProgress(vote).goal,'');
+ for(const status of ['投票中','已落成','平手'])assert.ok(!goal(10,0,3,{status}));
+});
+test('opening ceremony seats the whole class, then cheers and settles for the photo',()=>{
+ for(const n of [1,15,16,30,31,60]){
+  const at=t=>Array.from({length:n},(_,i)=>g.skyParade(i,n,t));
+  assert.ok(at(0).every(a=>a.x<0||a.x>360));
+  assert.ok(at(2).every(a=>a.pose.kind==='walk'));
+  const photo=at(9);
+  assert.equal(new Set(photo.map(a=>[a.x,a.y].join())).size,n);
+  assert.ok(photo.every(a=>a.x>=10&&a.x<=350&&a.y<=192&&a.jump===0&&a.pose.kind==='talk'));
+  assert.ok(at(5).every(a=>a.pose.gesture==='揮手'));
+  assert.ok(at(5).some(a=>a.jump>0));
+ }
+});
 test('avatar validation rejects invalid parts including formulas',()=>{
  const v=[3,5,3,5,4];
  assert.equal(g.skyLook_(v),v);
