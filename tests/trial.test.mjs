@@ -49,6 +49,25 @@ test('student construction progress uses the saved daily rate and excludes perso
     assert.equal(after.vote.todayWork.total,view.vote.todayWork.total);
   }
 });
+test('steward setup upgrades existing sheets once and respects teacher switches without changing the work version',()=>{
+  const {state,run}=setup();
+  const sheet=state.sheets['自主班務設定'];
+  const plan=()=>run('getClassPlanner').routine;
+  const before=plan();
+  assert.equal(before.steward.grace,15);
+  const setting=k=>sheet.find(row=>row[0]===k);
+  setting('逾時寬限分鐘')[1]='0';
+  sheet.splice(sheet.indexOf(setting('班務逾時提示')),1);
+  assert.equal(plan().steward.grace,0);
+  setting('班務逾時提示')[1]='停用';
+  assert.equal(plan().steward.alerts,false);
+  setting('逾時寬限分鐘')[1]='-1';
+  assert.equal(plan().steward.grace,15);
+  setting('智慧班務管家')[1]='停用';
+  assert.equal(plan().steward,undefined);
+  assert.equal(plan().version,before.version);
+  assert.equal(sheet.filter(row=>row[0]==='班務逾時提示').length,1);
+});
 test('teacher permissions and current staff grants are enforced server-side',()=>{
   const {run,passwords,campus}=setup();
   const info=campus({op:'v4',cmd:'edit',sheet:'幹部名冊'}).hub.editor;

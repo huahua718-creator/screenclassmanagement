@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2027.01.01.1';
+const CLASS_RELEASE_ = '2027.01.01.2';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -90,7 +90,7 @@ function teacherGuideRows_(){
     ['03　學期初確認｜有變更再調整',''],
     ['班級課表','B2:F9 填週一至週五的課程，也可用教師手機端「基本課表辨識」匯入。臨時調課在大屏操作。'],
     ['作息時間','核對開始、結束時間及節次。E 欄 12345 代表週一至週五。上下課切換依這裡的設定。'],
-    ['班務工作','保留適用的預設工作，新增時每項一列。值日工作可填輪值順位；不指定時留空。'],
+    ['班務工作','每項一列，D 欄填「作息時間」A 欄的時段名稱，留空為全天。時段結束 15 分鐘後提示逾時，可到「自主班務設定」調整。同時段依列序排列，值日可填輪值順位。'],
     ['04　選用功能｜班務大屏 → 展開進階設定',''],
     ['值日生','「值日輪值」A2 起留空就依學生座號輪值。B2 起始日、C2 每日人數。只有自訂順序才要在 A 欄逐列填寫。'],
     ['停課與例外','「免輪值日期」單日填 A 欄，連假填 A、B 起迄日。臨時缺席請在大屏順延或指定代班。'],
@@ -1783,6 +1783,10 @@ function routines_(tabs,state,input,permissions,campus){
   const {times,work,log}=tabs;
   const rows=(s,w)=>s.getLastRow()>1?s.getRange(2,1,s.getLastRow()-1,w).getDisplayValues():[];
   const day=routineDay_(state,rows(times,7),rows(work,7));
+  if(campus?.self&&campus.self['智慧班務管家']!=='停用'){
+    const grace=campus.self['逾時寬限分鐘'];
+    day.steward={grace:/^\d+$/.test(grace)&&+grace<=180?+grace:15,alerts:campus.self['班務逾時提示']!=='停用'};
+  }
   if(campus&&!campus.error)campusTasks_(day,campus);
   const history=log.getLastRow()>1?log.getRange(2,1,log.getLastRow()-1,1)
     .createTextFinder(state.today).matchEntireCell(true).findAll():[];
@@ -2019,7 +2023,7 @@ function campusTabs_(tab,ss,basicOnly=false){
     ['校園天氣','自動','自動（模擬）／晴天／陰天／雨天／雪天／關閉'],['校園時光','自動','自動／清晨／上午／中午／下午／傍晚／夜晚／關閉'],
     ['群體互動','開放','開放／停用'],['幹部交接','開放','開放／停用'],['求助時限','24','超過幾小時提醒教師'],
     ['設備','總務股長','職務或幹部代號，空白交教師'],['掃具','衛生股長','職務或代號'],['作業','學藝股長','職務或代號'],['班務','班長','職務或代號'],['互助','副班長','職務或代號'],
-    ['挑戰開票','自動','自動（週二起）／開票／暫停'],['挑戰門檻','1','最低參與人數']]);
+    ['挑戰開票','自動','自動（週二起）／開票／暫停'],['挑戰門檻','1','最低參與人數'],...stewardSettings_()]);
   create('求助與交接',['編號','時間','類型','內容','提出者','指定代號','狀態','更新時間','處理紀錄','班務編號','處理者']);
   create('每週挑戰',['名稱','指標','目標','成就名稱','開放／停用'],[
     ['一起把事情做好','班務次數','15','行動之星','開放'],['合作無間','互助次數','3','互助之星','開放'],['自主管理','幹部次數','5','自治之星','開放'],['每日進步','班務點數','100','成長之星','開放']]);
@@ -2094,6 +2098,12 @@ function campusCandidate_(row,rules){
   try{return {title:workTitle_(raw),date:workDate_(normalizeDateStr(when)),subject:rule?.[0]||'',owner:rule?.[5]||''}}
   catch{return null}
 }
+function stewardSettings_(){
+  return [
+    ['智慧班務管家','開放','開放／停用。班務工作 D 欄對應作息時間 A 欄，留空為全天。同時段依列序排列。'],
+    ['班務逾時提示','開放','開放／停用。只在大屏顯示文字，不扣點。'],
+    ['逾時寬限分鐘','15','0 至 180。從時段結束起算，0 為立即提醒。']];
+}
 function campusData_(ss,today){
   const read=(name,w)=>campusRead_(ss,name,w);
   const cfg=Object.fromEntries(read('自治設定',2));
@@ -2110,6 +2120,9 @@ function campusData_(ss,today){
     known.add(w.date+'|'+w.title);candidates.push(w);
   }
   const self=Object.fromEntries(read('自主班務設定',2)),tickets=read('求助與交接',11);
+  // Reuse the settings read under the planner lock when upgrading older classes.
+  const missing=stewardSettings_().filter(([key])=>self[key]===undefined);
+  if(missing.length)campusAppend_(ss.getSheetByName('自主班務設定'),missing);
   return {self,tickets,ss,today,cfg,num,rules,seats,people,list,history,records,candidates,attendance,...presence_(attendance,today)};
 }
 function acceptWork_(c,choices){
@@ -3010,7 +3023,7 @@ function hubLayouts_(){
 function hubChoices_(name,key,i){
   const yes=['是','否'],on=['開放','停用'];
   if(name==='城市名片')return ({主題:['櫻花','森林','星空','蒸汽','海洋','魔法'],城市地標:['風車','燈塔','星樹','無'],地標位置:['東側','西側'],橋燈:['金色','冰藍','粉紅'],開放學生專案:yes})[key];
-  if(name==='自主班務設定')return ({校園天氣:['自動','晴天','陰天','雨天','雪天','關閉'],校園時光:['自動','清晨','上午','中午','下午','傍晚','夜晚','關閉'],群體互動:on,幹部交接:on,挑戰開票:['自動','開票','暫停']})[key];
+  if(name==='自主班務設定')return ({智慧班務管家:on,班務逾時提示:on,校園天氣:['自動','晴天','陰天','雨天','雪天','關閉'],校園時光:['自動','清晨','上午','中午','下午','傍晚','夜晚','關閉'],群體互動:on,幹部交接:on,挑戰開票:['自動','開票','暫停']})[key];
   if(name==='自治設定')return ({自動收件:['確認','自動','關閉'],課前提示音:yes,開放回報:yes,自動切換:yes})[key];
   if(name==='議事設定'&&key==='開放提案')return yes;
   if(name==='城市建設')return i===2?on:i===3?['展示','隱藏']:null;
@@ -3063,6 +3076,7 @@ function hubSettings_(c,who,input){
       }
       if(!row[0]||!row[1])throw Error('不可空白');
     }else if(name==='班務導航'&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(row[0]))throw Error('請使用 HH:mm');
+    else if(name==='自主班務設定'&&row[0]==='逾時寬限分鐘'&&+row[1]>180)throw Error('寬限時間請填 0 至 180 分鐘');
     else if(name==='每週挑戰'&&(!row[0]||!/^\d+$/.test(row[2])||+row[2]<1||grid.some((r,j)=>j!==idx&&r[0]===row[0])))throw Error('名稱不得重複，目標須為正整數');
     else if(name==='城市名片'&&(!row[1]||row[1].length>({城市名稱:12,吉祥物:8,班級宣言:30}[row[0]]||30)))throw Error('名稱不可空白或過長');
     else if((name==='城市建設'||width===2&&/天數|次數|目標|點數|分鐘|票數|時數|門檻|時限|上限/.test(row[0]))&&(!/^\d+$/.test(row[1])||+row[1]>99999||name==='城市建設'&&+row[1]<1))throw Error('請確認數值範圍');

@@ -7,6 +7,36 @@
 #workTabs button {min-height:48px; font-size:inherit; background:#eaf2f7; color:#234466; border-radius:12px; padding:6px; font-weight:700}
 #workTabs .suggested {background:#09645b; color:white}
 #workHint {padding-top:6px}
+#todayQueue[hidden],#skyHome #skyInfo #skyQueue[hidden]{display:none}
+#todayQueue,#skyHome #skyInfo #skyQueue{display:grid;width:100%;gap:4px;margin:8px 0;padding:8px 16px;border:0;border-radius:12px;background:#e0f4ed;color:#175f5a;text-align:left;font:inherit;line-height:1.5;overflow-wrap:anywhere;cursor:pointer}
+#todayQueue[data-late=true],#skyHome #skyInfo #skyQueue[data-late=true]{background:#fff1ce;color:#704309}
+.routine-entry span{font-weight:500}
+.routine-entry{text-wrap:balance}
+@media(max-aspect-ratio:6/5){
+ #skyHome #skyInfo #skyQueue{grid-column:1/-1;justify-content:start;margin:0}
+}
+#routinePanel.steward{width:min(880px,96vw);padding:16px;background:#eef3f6;color:#22304a}
+#routinePanel.steward header{padding:16px;gap:8px;border-radius:16px}
+#routinePanel.steward h2{font-size:clamp(17px,2vw,28px);margin:0 auto 0 0}
+.steward #workStatus:empty{display:none}
+.steward #workList{display:grid;gap:8px}
+.routine-summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:16px 8px;font-size:17px}
+.routine-summary progress{flex:1;min-width:64px;max-width:100%;accent-color:#0e7c8c}
+.steward .routineRow{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:16px;padding:16px;background:white;border:0;border-radius:16px}
+.steward .routineRow small{font-size:15px;line-height:1.65;grid-column:auto}
+.routine-badge{padding:4px 8px;font-size:15px;text-align:center;border-radius:8px;color:#374961;background:#eef3f6}
+[data-rank="0"] .routine-badge{color:#923313;background:#ffe7d7}
+[data-rank="1"] .routine-badge{color:#155852;background:#d6f4ea}
+@media(max-width:599px){
+ #routinePanel.steward header{padding:8px}
+ #routinePanel.steward header button{padding:8px;font-size:15px}
+ .steward .routineRow{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:16px}
+ .steward .routineRow>span{grid-row:2;grid-column:1/-1}
+ .steward .routineRow>button,.steward .routineRow>small{grid-column:2;grid-row:1}
+ .steward .routineRow>button{padding:8px 16px;font-size:15px}
+ .routine-badge{justify-self:start}
+ .routine-summary span{width:100%}
+}
 #routineHome:not([hidden]) + .day-heading {margin-top:2%}
 #routinePanel header,#workAuth header {position:static; width:auto; height:auto}
 .routineRow {display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:14px; border-bottom:1px solid #cadce4}

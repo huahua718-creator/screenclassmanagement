@@ -10,6 +10,25 @@ function schoolMoment(slots,seconds) {
   return {current,next,name,timer,group};
 }
 
+function routineQueue({items,slots,steward},minute){
+  const times=new Map();
+  for(const slot of slots)times.set(slot.name,times.has(slot.name)?null:slot);
+  return items.filter(t=>t.status==='待完成').map(item=>{
+    const slot=times.get(item.slot);
+    let rank=3,badge='全天',hint='今天內完成';
+    if(slot){
+      const late=minute-slot.end;
+      if(minute<slot.start){rank=5;badge='稍後'}
+      else if(late<0){rank=1;badge='現在'}
+      else if(steward.alerts&&late>=steward.grace){rank=0;badge=late?'逾時 '+late+' 分':'已逾時'}
+      else{rank=2;badge='待補做'}
+      const time=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+      hint=slot.name+' · '+time(slot.start)+'–'+time(slot.end);
+    }else if(item.slot){rank=4;badge='待核對';hint=item.slot+' · 請核對今日作息'}
+    return {item,rank,badge,hint,start:slot?.start||0};
+  }).sort((a,b)=>a.rank-b.rank||a.start-b.start);
+}
+
 function initRoutines(sync) {
   const el=id=>document.getElementById(id);
   const panel=el('routinePanel'),list=el('workList'),status=el('workStatus'),auth=el('workAuth');
@@ -23,6 +42,31 @@ function initRoutines(sync) {
   function button(text,click,cls){
     const b=node('button',text,cls);b.onclick=click;return b;
   }
+  const manager='智慧班務管家';
+  let queue=[],lastMinute=-1;
+  function entry(anchor,id){
+    const b=button('',()=>{
+      selection=manager;status.textContent='';draw();panel.showModal();
+    },'routine-entry');
+    b.id=id;b.hidden=true;el(anchor).after(b);
+    return b;
+  }
+  const entries=[entry('workHint','todayQueue'),entry('skyPeriod','skyQueue')];
+  function refreshQueue(minute){
+    if(lastMinute===minute)return;
+    lastMinute=minute;
+    const r=state.routine;
+    queue=r.steward?routineQueue(r,minute):[];
+    const first=queue[0],late=queue.filter(a=>a.rank===0).length;
+    for(const b of entries){
+      b.hidden=!r.steward||!r.items.length;
+      if(b.hidden)continue;
+      b.dataset.late=String(late>0);
+      b.replaceChildren(node('b',manager+' · '+(late?late+' 項逾時':queue.length+' 項待辦')),
+        node('span',first?first.badge+'　'+first.item.label:'今日班務全部完成'));
+    }
+    if(panel.open&&selection===manager)draw();
+  }
   const title=s=>[s.name,s.subject].filter(Boolean).join(' · ');
   const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
   const count=items=>items.filter(x=>x.status!=='待完成').length+' / '+items.length;
@@ -32,6 +76,8 @@ function initRoutines(sync) {
     const [h,m,s]=time.split(':').map(Number);
     if(day!==state.today){
       window.SkyCampus?.hide();
+      for(const b of entries)b.hidden=true;
+      if(panel.open&&selection===manager)panel.close();
       el('nowTitle').textContent='更新今日作息中';
       el('periodLeft').textContent=el('nextLesson').textContent='';
       el('workTabs').inert=list.inert=true;
@@ -39,6 +85,7 @@ function initRoutines(sync) {
       return;
     }
     const {slots,off,items,errors}=state.routine;
+    refreshQueue(h*60+m);
     const {current,next,name,timer,group}=schoolMoment(slots,h*3600+m*60+s);
     window.SkyCampus?.tick(state,current,next,time,failed);
     el('nowTitle').textContent=off?'週末休息':current?title(current):name;
@@ -49,7 +96,7 @@ function initRoutines(sync) {
     if(state.campus)campusTick(state,{current,next,name},h*3600+m*60+s);
     for(const b of el('workTabs').children) b.classList.toggle('suggested',b.dataset.group===group);
     const focus=items.find(t=>t.status==='待完成'&&current&&t.slot===current.name);
-    el('workHint').textContent=focus?'現在 · '+focus.label+'　'+focus.owner:'';
+    el('workHint').textContent=!state.routine.steward&&focus?'現在 · '+focus.label+'　'+focus.owner:'';
     for(const row of el('routineTimes').children) row.classList.toggle('active',Number(row.dataset.start)===current?.start);
   }
   function submit(item,op,pass=''){
@@ -71,8 +118,10 @@ function initRoutines(sync) {
   };
   function draw(){
     const {items,slots,errors}=state.routine;
-    const filtered=items.filter(t=>t.group===selection);
-    el('workTitle').textContent=selection==='作息'?'今日作息':selection+'工作　'+count(filtered);
+    const smart=selection===manager;
+    const filtered=smart?queue.map(a=>a.item):items.filter(t=>t.group===selection);
+    panel.classList.toggle('steward',smart);
+    el('workTitle').textContent=smart?manager:selection==='作息'?'今日作息':selection+'工作　'+count(filtered);
     list.replaceChildren();
     el('routineTimes').replaceChildren();
     if(selection==='作息'){
@@ -84,13 +133,28 @@ function initRoutines(sync) {
       }
       if(!slots.length) list.append(node('p','今天沒有安排作息。'));
     } else {
-      if(!filtered.length) list.append(node('p',selection==='值日'?'今日無值日工作，請查看輪值名單或免輪值日期。':'今天沒有設定這類工作。'));
-      for(const item of filtered){
+      if(smart){
+        const summary=node('div','','routine-summary');
+        const meter=node('progress','');
+        meter.max=items.length||1;meter.value=items.length-filtered.length;
+        meter.setAttribute('aria-label','今日完成進度');
+        summary.append(node('b','今日已完成 '+count(items)),meter);
+        const late=queue.filter(a=>a.rank===0).length;
+        summary.append(node('span',late?late+' 項逾時，請優先處理':filtered.length?'還有 '+filtered.length+' 項待辦':'今日班務全部完成'));
+        list.append(summary);
+      }else if(!filtered.length) list.append(node('p',selection==='值日'?'今日無值日工作，請查看輪值名單或免輪值日期。':'今天沒有設定這類工作。'));
+      for(const [i,item] of filtered.entries()){
         const row=node('div','','routineRow');
         const description=node('span',item.label);
-        description.append(node('small',[item.slot,item.owner].filter(Boolean).join(' · ')));
+        if(smart){
+          const task=queue[i];
+          row.dataset.rank=task.rank;
+          row.append(node('b',task.badge,'routine-badge'));
+          description.append(node('small',[task.hint,item.duty||item.group].join(' · ')));
+        }else description.append(node('small',[item.slot,item.owner].filter(Boolean).join(' · ')));
         row.append(description);
-        if(item.status==='待完成') row.append(button('回報完成',()=>item.duty?ask(item,'完成'):submit(item,'完成'),'primary'));
+        if(smart&&queue[i].rank===5)row.append(node('small','尚未開始'));
+        else if(item.status==='待完成') row.append(button('回報完成',()=>item.duty?ask(item,'完成'):submit(item,'完成'),'primary'));
         else {
           row.append(node('b','✓ '+item.status));
           if(item.status==='已完成'&&item.review!=='自主') row.append(button('幹部確認',()=>ask(item,'確認'),'primary'));
@@ -100,10 +164,11 @@ function initRoutines(sync) {
       }
     }
     for(const e of errors) list.append(node('p',e));
-    tick();
+    if(!smart)tick();
   }
   function update(data,message){
-    state=data;failed=false;
+    state=data;failed=false;lastMinute=-1;
+    for(const b of entries)b.hidden=true;
     el('routineHome').hidden=!data.routine&&!data.routineError;
     el('routineError').textContent=data.routineError||data.campusError||data.skyError||'';
     if(!data.routine||!data.sky)window.SkyCampus?.hide();
@@ -115,7 +180,11 @@ function initRoutines(sync) {
       });
       b.dataset.group=group;return b;
     }));
-    if(panel.open){status.textContent=message||'已更新';draw();}
+    if(panel.open){
+      status.textContent=message||'已更新';
+      if(selection!==manager)draw();
+      else if(!data.routine.steward)panel.close();
+    }
     tick();
   }
   el('livePeriod').onclick=()=>{selection='作息';status.textContent='';draw();panel.showModal();};

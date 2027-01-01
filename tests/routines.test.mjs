@@ -25,6 +25,25 @@ test('weekday filter, substitutions, exempt day, weekend and invalid rows',()=>{
  assert.equal(ctx.routineDay_({...state,days:[]},slots,items).items.length,2);
  assert.equal(ctx.routineDay_({...state,today:'2026-12-26'},slots,items).items.length,0);
 });
+test('steward handles time boundaries, unfinished work, grace, ties and unscheduled tasks without reordering source data',()=>{
+ const r={slots:[{name:'早',start:440,end:480},{name:'掃',start:480,end:505},{name:'晚',start:920,end:950}],
+  items:['晚','掃','','早','掃','未設定'].map((slot,id)=>({slot,id,status:'待完成'})),steward:{grace:15,alerts:true}};
+ const queue=m=>ctx.routineQueue(r,m);
+ assert.deepEqual(Array.from(queue(495),x=>x.item.id),[3,1,4,2,5,0]);
+ assert.deepEqual(Array.from(queue(494),x=>x.rank),[1,1,2,3,4,5]);
+ assert.equal(queue(495)[0].badge,'逾時 15 分');
+ assert.equal(queue(479)[0].item.id,3);
+ assert.equal(queue(480)[0].item.id,1);
+ r.steward.grace=0;
+ assert.equal(queue(480)[0].badge,'已逾時');
+ r.steward.alerts=false;
+ assert.ok(queue(510).every(x=>x.rank!==0));
+ r.items[3].status='已完成';r.items[1].status='已確認';
+ assert.equal(queue(510).length,4);
+ r.slots.push({name:'掃',start:600,end:610});
+ assert.equal(queue(510).find(x=>x.item.id===4).badge,'待核對');
+ assert.equal(r.items[0].slot,'晚');
+});
 test('confirmation and reopening require staff',()=>{
  const item={status:'已完成'};
  for(const op of ['確認','重開']) assert.throws(()=>ctx.routineTransition_(item,op,'學生'));

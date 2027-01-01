@@ -1214,7 +1214,7 @@ function createSkyCampus(){
       guide.hidden=!tip;
       if(tip){
         guideTab=({'求助':'自主求助','挑戰':'每週挑戰'})[tip.key]||'任務';
-        const msg=tip.title+'　›　'+tip.detail+'\n'+tip.note;
+        const msg=state.routine.steward&&tip.key==='班務'?tip.title+' · 我的任務\n'+tip.note:tip.title+'　›　'+tip.detail+'\n'+tip.note;
         if(guide.textContent!==msg)guide.textContent=msg;
       }
       lastDay=citySky(day,state.today,time);
