@@ -40,7 +40,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
   function constructionTasks(){
     const v=data.vote,work=v.todayWork;
     const rate=Number.isSafeInteger(work?.rate)&&work.rate>=0?work.rate:null;
-    const pending=data.tasks.filter(t=>t.status==='待完成'&&!t.duty);
+    const pending=data.tasks.filter(t=>t.status==='待完成'&&!t.duty&&t.support!=='支援中');
     const shared=pending.filter(t=>!t.personal);
     const panel=node('div','','cd-impact');
     const progress=skyBuildProgress(v);
@@ -64,9 +64,12 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     body.append(panel);
     heading(pending.length?'我還能做 '+pending.length+' 項':'今天沒有待辦班務');
     const finished=data.tasks.filter(t=>t.status!=='待完成');
-    return {rate,rows:[...shared,...pending.filter(t=>t.personal),...finished],firstDone:finished[0]};
+    const delegated=data.tasks.filter(t=>t.support==='支援中');
+    return {rate,rows:[...shared,...pending.filter(t=>t.personal),...delegated,...finished],firstDone:finished[0]};
   }
   function tasks(){
+    if(data.service?.acting?.length)line('今日代理 · '+data.service.acting.join('、'));
+    if(data.support?.enabled)body.append(button('我來幫忙',()=>showTaskTab('我來幫忙'),'cd-construction'));
     const impact=student&&data.vote&&window.SkyCampus?constructionTasks():null;
     if(!impact)heading('今天的工作');
     if(!data.tasks.length)line('今天沒有指派工作。');
@@ -80,9 +83,10 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       }
       function act(op){return button(op,()=>run('routine',{item:t.id,op,workVersion:data.workVersion}))}
       if(t.status==='待完成'){
-        if(t.personal)controls.push(button('我完成了',()=>run('personal',{id:t.id})));
-        else if(!student||!t.duty)controls.push(act('完成'));
-        if(t.duty&&data.service?.targets.length){
+        if(t.support==='支援中'&&!data.teacher)controls.push(node('b','已有同學接手'));
+        else if(t.personal)controls.push(button('我完成了',()=>run('personal',{id:t.id})));
+        else if(t.assigned!==false&&(!student||!t.duty))controls.push(act('完成'));
+        if(t.duty&&t.assigned!==false&&data.service?.targets.length){
           const target=node('select');target.ariaLabel='接手幹部';
           data.service.targets.forEach(id=>target.add(new Option(id,id)));
           controls.push(target,button('交接',()=>{
@@ -94,7 +98,12 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
         if(t.status==='已完成'&&t.review!=='自主')controls.push(act('確認'));
         controls.push(act('重開'));
       }
-      line([t.slot,t.label,t.owner,t.status].filter(Boolean).join(' · '),...controls);
+      line([t.slot,t.label,t.owner,t.handoff?'已交接':'',t.status].filter(Boolean).join(' · '),...controls);
+      if(t.handoffNote){
+        const note=node('div','','cd-handoff');
+        note.append(node('b','交接備註'),node('span',t.handoffNote));
+        body.append(note);
+      }
     }
     if(student){
       heading('明天記得');line(data.tomorrow.join('、')||'暫無提醒');
@@ -154,6 +163,38 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     else line('目前沒有待確認的新作業。');
     heading('待處理回報');
     for(const [time,category,note,owner,,,id] of data.issues)line([time,category,note,owner].join(' · '),button('結案',()=>run('resolve',{id})));
+  }
+  function support(){
+    const s=data.support,area=node('div','','cd-support');
+    const title=node('div','','cd-support-title');
+    const intro=data.teacher?'可查看全班支援進度，必要時將工作退回原值日生。':'接手後由你回報完成，班務只計點一次。';
+    title.append(node('strong',data.teacher?'值日支援管理':'我來幫忙'),node('span',s.enabled?intro:'老師已暫停自主支援'));
+    area.append(title);
+    const jobs=s.available.slice().sort((a,b)=>Number(b.mine)-Number(a.mine)||Number(b.status==='待支援')-Number(a.status==='待支援'));
+    for(const t of jobs){
+      const row=node('div','','cd-support-job'),info=node('div');
+      const state=t.mine?'我已接手':t.own&&!['支援中','待支援'].includes(t.status)?'我的值日':t.status;
+      info.append(node('small',[t.slot,state].filter(Boolean).join(' · ')),node('b',t.label));
+      row.append(info);
+      const request={item:t.id,workVersion:data.workVersion};
+      if(t.mine)row.append(button('回報完成',()=>run('routine',{...request,op:'完成'}),'primary'));
+      if(t.action){
+        const action={offerSupport:'請同學支援',takeSupport:'我來幫忙',returnSupport:t.status==='待支援'?'取消求援':'退回工作'}[t.action];
+        row.append(button(action,()=>{
+          if(t.action!=='returnSupport'||confirm('確定要將「'+t.label+'」交回原值日生？'))run(t.action,request);
+        },t.action==='takeSupport'?'primary':''));
+      }
+      area.append(row);
+    }
+    if(!jobs.length&&s.enabled)area.append(node('p','目前沒有可接手的值日工作。'));
+    area.append(node('h3',data.teacher?'全班互助紀錄':'我的互助紀錄'));
+    if(!s.history.length)area.append(node('p','目前還沒有互助紀錄。'));
+    for(const r of s.history){
+      const row=node('div','','cd-support-record');
+      row.append(node('small',r.date.slice(5,16)),node('b',[r.label,r.helper].filter(Boolean).join(' · ')),node('span',r.status));
+      area.append(row);
+    }
+    body.append(area);
   }
   function services(){
     const s=data.service;
@@ -384,6 +425,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     if(data.mascot)tabs.splice(2,0,['吉祥物票選',mascotPoll]);
     if(data.flag)tabs.splice(2,0,['班旗票選',flagPoll]);
     if(data.service)tabs.splice(1,0,['自主求助',services]);
+    if(data.support)tabs.splice(1,0,['我來幫忙',support]);
     if(data.challenge)tabs.splice(2,0,['每週挑戰',challenge]);
     const home=tabs[0][0];
     if(data.hub&&typeof renderClassHub==='function'){
@@ -440,7 +482,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       if(student&&data.vote&&op==='personal')status.textContent+=' · 已打卡，不增加建設點數';
       if(student&&data.vote&&op==='routine'&&extra.op==='完成'){
         const rate=data.vote.todayWork?.rate;
-        const done=data.tasks.some(t=>t.id===extra.item&&!t.personal&&t.status!=='待完成');
+        const done=data.tasks.some(t=>t.id===extra.item&&!t.personal&&t.status!=='待完成')||
+          active==='我來幫忙'&&data.support?.history.some(r=>r.mine&&r.item===extra.item&&r.date.startsWith(data.today)&&r.status==='完成');
         if(done&&Number.isSafeInteger(rate)&&rate>=0)
           status.textContent+=rate?' · 這項值日為全班增加 '+rate+' 點':' · 今天不加點';
       }

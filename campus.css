@@ -14,6 +14,21 @@
 .cd-line select.pending{background:#fff0d1}
 .campus-desk nav button{flex:1;white-space:nowrap}
 #cdMessage{color:#075c52}
+.cd-handoff{display:grid;gap:4px;background:#fff1ce;color:#704309;padding:16px;border-radius:12px;overflow-wrap:anywhere}
+.cd-support{display:grid;gap:8px;padding:16px;margin-top:8px;background:#eef3f6;border-radius:24px;color:#22304a;overflow-wrap:anywhere}
+.cd-support-title,.cd-support-job>div{display:grid;gap:4px}
+.cd-support-title strong{font-size:24px}
+.cd-support-title span,.cd-support small,.cd-support p{font-size:15px;line-height:1.65}
+.cd-support-job,.cd-support-record{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:16px;background:white;border-radius:16px}
+.cd-support-job>div,.cd-support-record b{flex:1;min-width:8em}
+.cd-support small,.cd-support-record span{color:#0e6672}
+.cd-support-job:has(.primary){border-left:4px solid #0e7c8c}
+.cd-support h3,.cd-support p{margin:8px 0}
+@media(max-width:599px){
+ .cd-support{padding:8px}
+ .cd-support-job>div,.cd-support-record small{flex-basis:100%}
+ .cd-support-job button{flex:auto;padding:8px;font-size:15px}
+}
 .cd-impact{display:grid;gap:8px;padding:16px;margin-top:8px;border-radius:16px;background:#eef3f6;color:#22304a;font:400 17px/1.7 system-ui;overflow-wrap:anywhere}
 .cd-impact progress{width:100%;height:16px;accent-color:#0e7c8c}
 .cd-impact b,.cd-points{color:#0e7c8c;font-weight:700}

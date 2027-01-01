@@ -44,6 +44,57 @@ test('steward handles time boundaries, unfinished work, grace, ties and unschedu
  assert.equal(queue(510).find(x=>x.item.id===4).badge,'待核對');
  assert.equal(r.items[0].slot,'晚');
 });
+test('support is limited to allowed duties, private, exclusive, returnable and date scoped',()=>{
+ const sheet={getLastRow:()=>1,getRange(){return this},setNumberFormat(){return this},setValues(){}};
+ const c={today:state.today,self:{自主支援:'先求援',可支援值日:'擦黑板'},seats:['01','02','03'],absent:[],tickets:[],ss:{getSheetByName:()=>sheet}};
+ const day={items:['擦黑板','清潔講桌','擦黑板','擦黑板'].map((label,i)=>({
+  id:String(i),label,group:i===2?'每日':'值日',owner:'01 號',status:'待完成',duty:i===3?'班長':''
+ }))};
+ ctx.Utilities.getUuid=()=>String(c.tickets.length+1);
+ const view=seat=>ctx.supportView_(c,{seat},day.items);
+ const act=(seat,op,item='0')=>ctx.changeSupport_(day,c,{seat},{op,item});
+ ctx.prepareSupport_(day,c);
+ assert.equal(view('01').available.length,1);
+ assert.equal(view('02').available.length,0);
+ assert.throws(()=>act('02','takeSupport'));
+ act('01','offerSupport');
+ assert.equal(view('02').available[0].action,'takeSupport');
+ assert.throws(()=>act('01','takeSupport'));
+ for(const id of ['1','2','3'])assert.throws(()=>act('02','takeSupport',id));
+ act('02','takeSupport');
+ assert.throws(()=>act('03','takeSupport'));
+ assert.throws(()=>act('03','returnSupport'));
+ assert.equal(view('03').history.length,0);
+ assert.equal(view('01').history[0].helper,'');
+ assert.equal(ctx.supportView_(c,{teacher:true},day.items).history[0].helper,'學生02');
+ assert.ok(!JSON.stringify(day).includes('學生02'));
+ act('02','returnSupport');
+ assert.equal(view('01').history[0].status,'已退回');
+ c.self['自主支援']='開放';ctx.prepareSupport_(day,c);
+ act('03','takeSupport');
+ c.absent=['03'];ctx.prepareSupport_(day,c);
+ assert.equal(view('02').available[0].action,'takeSupport');
+ assert.throws(()=>act('03','takeSupport'));
+ act('02','takeSupport');
+ c.today='2026-12-23';ctx.prepareSupport_(day,c);
+ assert.equal(view('02').history[0].status,'已到期');
+ c.self['自主支援']='停用';ctx.prepareSupport_(day,c);
+ assert.throws(()=>act('02','takeSupport'));
+});
+test('confirmed officer absence delegates only to a present officer and honors manual handoff',()=>{
+ const rows=[['班長','A','','TRUE'],['學藝','B','','TRUE'],['總務','C','','TRUE']];
+ rows[0][11]='B';rows.forEach((r,i)=>r[13]='0'+(i+1));
+ const c={people:rows,self:{},absent:['01'],tickets:[],today:state.today};
+ const job=()=>{const t={id:'x',duty:'班長'};ctx.campusTasks_({items:[t]},c);return t};
+ assert.equal(job().owner,'B');
+ assert.throws(()=>ctx.permitTask_(job(),'完成','幹部',rows[0]));
+ ctx.permitTask_(job(),'完成','幹部',rows[1]);
+ c.absent.push('02');assert.equal(job().owner,'待指派');
+ c.absent.pop();c.self['班務代理']='停用';assert.equal(job().owner,'待指派');
+ c.tickets.push(['',state.today,'交接','','','C','','','','x']);
+ assert.equal(job().owner,'C');
+ c.today='2026-12-23';assert.equal(job().owner,'待指派');
+});
 test('confirmation and reopening require staff',()=>{
  const item={status:'已完成'};
  for(const op of ['確認','重開']) assert.throws(()=>ctx.routineTransition_(item,op,'學生'));

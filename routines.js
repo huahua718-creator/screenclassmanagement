@@ -154,6 +154,7 @@ function initRoutines(sync) {
         }else description.append(node('small',[item.slot,item.owner].filter(Boolean).join(' · ')));
         row.append(description);
         if(smart&&queue[i].rank===5)row.append(node('small','尚未開始'));
+        else if(item.support==='支援中')row.append(button('支援中 · 登入',()=>{panel.close();campusDesk(true,'我來幫忙')}));
         else if(item.status==='待完成') row.append(button('回報完成',()=>item.duty?ask(item,'完成'):submit(item,'完成'),'primary'));
         else {
           row.append(node('b','✓ '+item.status));
@@ -162,6 +163,9 @@ function initRoutines(sync) {
         }
         list.append(row);
       }
+      if(smart&&queue.some(a=>a.item.support))list.prepend(button('我來幫忙 · 查看值日支援',()=>{
+        panel.close();campusDesk(true,'我來幫忙');
+      },'primary'));
     }
     for(const e of errors) list.append(node('p',e));
     if(!smart)tick();
