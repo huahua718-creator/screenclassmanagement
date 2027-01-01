@@ -139,6 +139,8 @@ function initRoutines(sync) {
         meter.max=items.length||1;meter.value=items.length-filtered.length;
         meter.setAttribute('aria-label','今日完成進度');
         summary.append(node('b','今日已完成 '+count(items)),meter);
+        const teamwork=state.campus?.cooperation;
+        if(teamwork?.helped||teamwork?.handoffs)summary.append(node('span','互助 '+teamwork.helped+' 次 · 交接 '+teamwork.handoffs+' 次'));
         const late=queue.filter(a=>a.rank===0).length;
         summary.append(node('span',late?late+' 項逾時，請優先處理':filtered.length?'還有 '+filtered.length+' 項待辦':'今日班務全部完成'));
         list.append(summary);

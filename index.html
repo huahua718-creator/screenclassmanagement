@@ -1349,6 +1349,7 @@
   <!-- 教師手機端畫面 -->
   <div id="teacherScreen" style="display:none;">
     <div class="teacher-card-grid">
+      <button hidden id="teacherBrief" class="mobile-btn-card" style="border-top:5px solid #0e7c8c" onclick="campusDesk(false,'摘要')"><h3>今日摘要</h3><p>查看需要協助的事項與班務進度</p></button>
       <button hidden id="teacherStudents" class="mobile-btn-card" style="border-top:5px solid #097e96" onclick="campusDesk(false,'學生管理中心')"><h3>學生管理中心</h3><p>匯入名冊、編輯造型、學生異動與登入卡</p></button>
         <button hidden id="teacherCampus" class="mobile-btn-card" style="border-top:5px solid #168274" onclick="campusDesk(false,'管理中心')"><h3>教師管理中心</h3><p>班級設定、今日摘要、議會與學期成長</p></button>
       <button hidden class="mobile-btn-card" id="teacherUpdate" style="border-top:5px solid #2563eb">
@@ -3123,7 +3124,7 @@ function initTeacherSchedule() {
   dlg.onclose=()=>{clear();pass.value='';};
   el('photoClose').onclick=()=>dlg.close();
   el('teacherUpdate').hidden=false;
-  el('teacherStudents').hidden=el('teacherCampus').hidden=false;
+  el('teacherBrief').hidden=el('teacherStudents').hidden=el('teacherCampus').hidden=false;
   el('teacherUpdate').onclick=()=>{
     const code=localStorage.getItem('CLASS_CODE')||'';
     if(!/^[A-Z0-9]{6}$/.test(code)) return alert('請先使用六碼綁定正式班級');

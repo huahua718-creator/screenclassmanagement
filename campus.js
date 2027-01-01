@@ -119,7 +119,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       line([w.date.slice(5),w.title,w.owner,student?w.status:w.done+' / '+w.total,w.returning?'返校後請洽小老師':'',w.remind?'請盡快補交':''].filter(Boolean).join(' · '),...controls);
     }
     if(!student&&data.alerts.length){
-      heading('待追蹤');
+      heading('待追蹤');body.lastChild.className='brief-homework';
       for(const a of data.alerts)line((a.flag?'請留意 · ':'')+a.seat+' 號 · '+a.title+' · '+a.status+' '+a.days+' 天');
     }
   }
@@ -135,7 +135,61 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     }
     body.append(button(data.teacher?'確認並同步全班':'送出初點',()=>run('attendance',{version:data.version,values:Object.fromEntries(selects.map(([k,s])=>[k,s.value]))}),'primary'));
   }
+  function teacherBrief(){
+    const v=data.brief,root=node('div','','cd-brief');
+    body.append(root);
+    const banner=node('div','','brief-banner');
+    banner.append(node('small',data.today+'　'+v.time+' 更新'),
+      node('strong',v.count?'有 '+v.count+' 件事需要留意':'目前沒有需要介入的事項'),
+      node('span',`同學互助 ${v.helped} 次　代理 ${v.acting} 項　交接 ${v.handoffs} 次`));
+    const stats=node('div','','brief-stats');
+    for(const [label,value] of [['班務完成',v.done+' / '+v.total],['今日收件',v.due?v.submitted+' / '+v.due:'無收件'],['午餐人數',data.lunch+' 人']]){
+      const cell=node('div','');cell.append(node('small',label),node('b',value));stats.append(cell);
+    }
+    root.append(banner,stats);
+    const pin=t=>button(t.since?'取消追蹤':'加入追蹤',()=>run('trackRoutine',{item:t.id,follow:!t.since,workVersion:data.workVersion}),t.since?'':'primary');
+    if(v.watch.length)root.append(node('h3','班務追蹤'));
+    for(const t of v.watch){
+      const row=node('div','','brief-watch'),info=node('div','');
+      info.append(node('b',t.label),node('small',[t.slot,t.reason,t.support?'同學支援中':'',t.since?t.since+' 起追蹤':''].filter(Boolean).join(' · ')));
+      row.append(info,pin(t));root.append(row);
+    }
+    for(const a of v.alerts){
+      const jump=()=>{
+        if(['回報','收件'].includes(a.tab)){
+          const target=body.querySelector(a.tab==='回報'?'.brief-reports':'.brief-candidates');
+          target?.scrollIntoView({block:'center'});return;
+        }
+        showTaskTab(a.tab);
+        if(a.label==='作業需追蹤')body.querySelector('.brief-homework')?.scrollIntoView({block:'center'});
+      };
+      root.append(button(a.label+'　'+a.n+' 件　›',jump,'brief-link'));
+    }
+    const pending=data.tasks.filter(t=>t.status==='待完成');
+    const list=node('details','');
+    list.append(node('summary','全部待辦班務（'+pending.length+'）'));
+    for(const t of pending){
+      const row=node('div','','brief-watch'),tracked=v.watch.find(p=>p.id===t.id);
+      row.append(node('b',t.label),pin(tracked||t));list.append(row);
+    }
+    if(pending.length)root.append(list);
+    root.append(button('前往班務分工與交接',()=>showTaskTab('任務')));
+    const log=node('details','');
+    log.append(node('summary','每日自動摘要'),node('p',v.summary));
+    for(const [date,summary,previous] of v.recent){
+      log.append(node('b',date),node('p',summary));
+      if(previous.length)log.append(node('small','當日追蹤未完成 · '+previous.join('、')));
+    }
+    root.append(log);
+  }
   function summary(){
+    if(data.briefError)line(data.briefError);
+    if(data.brief)teacherBrief();
+    else legacySummary();
+    heading('聯絡簿轉收件');body.lastChild.className='brief-candidates';
+    intake();
+  }
+  function legacySummary(){
     const open=data.tasks.filter(t=>t.status==='待完成');
     const flagged=new Set(data.alerts.filter(a=>a.flag).map(a=>a.seat));
     heading('今日摘要 · '+data.today);
@@ -151,7 +205,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     for(const w of data.works.filter(w=>w.date===data.today))line(w.title+'　'+w.done+' / '+w.total);
     for(const t of open)line('待完成 · '+t.label+' · '+t.owner);
     for(const a of data.alerts.filter(a=>a.flag))line(a.seat+' 號 · '+a.title+' · '+a.days+' 天');
-    heading('聯絡簿轉收件');
+  }
+  function intake(){
     const selected=new Set();
     for(const w of data.candidates){
       const check=node('input','');check.type='checkbox';check.setAttribute('aria-label',w.title);
@@ -161,7 +216,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
     }
     if(data.candidates.length)body.append(button('建立勾選作業',()=>selected.size&&run('accept',{choices:[...selected]}),'primary'));
     else line('目前沒有待確認的新作業。');
-    heading('待處理回報');
+    heading('待處理回報');body.lastChild.className='brief-reports';
+    if(!data.issues.length)line('目前沒有待處理回報。');
     for(const [time,category,note,owner,,,id] of data.issues)line([time,category,note,owner].join(' · '),button('結案',()=>run('resolve',{id})));
   }
   function support(){
@@ -488,7 +544,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
           status.textContent+=rate?' · 這項值日為全班增加 '+rate+' 點':' · 今天不加點';
       }
       if(op==='passTask')active='自主求助';
-      draw();if(op==='v4'||student&&data.vote&&['routine','personal'].includes(op))box.scrollTop=0;
+      draw();if(op==='v4'||op==='trackRoutine'||student&&data.vote&&['routine','personal'].includes(op))box.scrollTop=0;
     }catch(e){status.textContent=e.message;if(!data)auth={}}
     finally{busy=false;form.inert=nav.inert=body.inert=false}
   }

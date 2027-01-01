@@ -14,6 +14,26 @@
 .cd-line select.pending{background:#fff0d1}
 .campus-desk nav button{flex:1;white-space:nowrap}
 #cdMessage{color:#075c52}
+.cd-brief{display:grid;gap:8px;padding:16px 0;color:#22304a;overflow-wrap:anywhere;font-size:17px;line-height:1.5}
+.cd-brief .brief-banner{display:grid;gap:4px;padding:16px;border-radius:16px;background:#155852;color:white}
+.brief-banner strong{font-size:clamp(17px,4vw,24px)}
+.cd-brief small,.brief-banner span{font-size:15px;line-height:1.5}
+.brief-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.brief-stats>div{background:#e0f4ed;border-radius:12px;display:grid;gap:4px;text-align:center;padding:8px 4px;color:#155852}
+.brief-watch,.cd-brief details{background:white;padding:16px;border-radius:16px;border:1px solid #dce7eb}
+.brief-watch{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.brief-watch small{display:block;color:#923313}
+.brief-watch button{flex:none}
+.cd-brief .brief-link{background:#fff1ce;border:none;color:#704309;text-align:left;padding:8px 16px}
+.cd-brief h3{margin:8px 0 0;font-size:17px}
+.cd-brief summary{cursor:pointer;color:#155852}
+.cd-brief details .brief-watch{border:none;border-bottom:1px solid #dce7eb;padding:8px 0;border-radius:0}
+.cd-brief details p{font-weight:400;margin:8px 0}
+@media(max-width:599px){
+ .brief-watch{padding:8px}
+ .cd-brief button{font-size:15px}
+ .cd-brief small,.brief-banner span{font-size:13px}
+}
 .cd-handoff{display:grid;gap:4px;background:#fff1ce;color:#704309;padding:16px;border-radius:12px;overflow-wrap:anywhere}
 .cd-support{display:grid;gap:8px;padding:16px;margin-top:8px;background:#eef3f6;border-radius:24px;color:#22304a;overflow-wrap:anywhere}
 .cd-support-title,.cd-support-job>div{display:grid;gap:4px}

@@ -57,7 +57,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
     }
     hero(p['城市名稱'],p['班級宣言']);
     const status=group('h4grid');
-    tile(status,'今日摘要',data.service.list.filter(r=>r.status!=='完成'&&r.status!=='已交接').length+' 件求助',()=>go('摘要'));
+    tile(status,'今日摘要',data.brief?data.brief.count+' 件需留意 · 班務 '+data.brief.done+' / '+data.brief.total:data.service.list.filter(r=>r.status!=='完成'&&r.status!=='已交接').length+' 件求助',()=>go('摘要'));
     tile(status,'幹部工作',data.tasks.filter(t=>t.status==='待完成').length+' 項待辦',()=>go('工作中心'));
     put(root,'strong','班級設定');
     const grid=group('h4grid');
@@ -68,7 +68,7 @@ function renderClassHub({name,data,body,box,run,go,node,button}){
       ['班級課表','週一到週五'],['作息時間','上課與下課'],
       ['班務工作','值日與分工'],['班務導航','各時段提醒'],
       ['自治設定','收件與點數'],['議事設定','審核與投票'],
-      ['城市名片',p['主題']+' · '+p['城市地標']],['自主班務設定','天氣、求助、代理'],
+      ['城市名片',p['主題']+' · '+p['城市地標']],['自主班務設定','教師提醒、求助、代理'],
       ['城市建設','造價與展示'],['每週挑戰','目標與成就']
     ])tile(grid,label,hint,()=>send('edit',{sheet:sheet||label}));
     action(root,'學期管理與成長快照',()=>go('成長故事'),'primary');

@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2027.01.01.3';
+const CLASS_RELEASE_ = '2027.01.01.4';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -70,7 +70,7 @@ function teacherTabs_(){
       '建設投票','班旗票選','吉祥物票選','Settings'],
     records:['All_Records','Missing_Items','Seating_Photos','座位表','轉出名冊','班務異動','班務完成紀錄','作業收取紀錄',
       '出缺席紀錄','異常回報','自主紀錄','班務日結','班級提案','班級議會','自治專案','學期成長',
-      '求助與交接','挑戰票箱','校園生活','休閒偏好','校園角色','建設票箱','班級回憶館','班級週報']
+      '求助與交接','挑戰票箱','校園生活','休閒偏好','校園角色','建設票箱','班級回憶館','班級週報','教師班務追蹤']
   };
 }
 function teacherGuideRows_(){
@@ -94,7 +94,7 @@ function teacherGuideRows_(){
     ['04　選用功能｜班務大屏 → 展開進階設定',''],
     ['值日生','「值日輪值」A2 起留空就依學生座號輪值。B2 起始日、C2 每日人數。只有自訂順序才要在 A 欄逐列填寫。'],
     ['停課與例外','「免輪值日期」單日填 A 欄，連假填 A、B 起迄日。臨時缺席請在大屏順延或指定代班。'],
-    ['作業與班務','「作業清單」每份一列，填日期和作業名。收取、補交、提醒、缺交用大屏登記，不用另外建立學生清單。'],
+    ['作業與班務','「作業清單」每份一列。手機「今日摘要」可追蹤班務。「自主班務設定」調整教師提醒，「自治設定」調整作業關注天數與次數。「教師班務追蹤」同步時自動更新，不需手填。'],
     ['校園與投票','「自治設定」的班務點數從下一個尚未記錄的日期起生效。「建設投票」F2 選手動、每週或全自動，G2 設提前開票比例，H2、I2 設週截止（週一為 1），J2 設全自動落成後間隔 0–28 天。造價可在「校園建設」「天空擴建」「城市建設」B 欄調整，已開始投票的輪次及既有支出沿用原價。'],
     ['05　只需查看｜請勿刪除、更名或排序系統表',''],
     ['系統紀錄','座位、造型、出缺席、收件、議會及投票紀錄由系統維護。「展開全部班務分頁」可查閱。隱藏分頁不等於限制存取。'],
@@ -1507,6 +1507,7 @@ function classPlanner_(input, boundBook) {
       campus=campusData_(ss,today);
       if(input.action==='campusDesk'){
         identity=campusIdentity_(input,permissions,campus);
+        if(input.op==='trackRoutine'&&!identity.teacher)throw Error('僅限教師追蹤班務');
         if(input.op==='attendance'){
           if(input.day!==today)throw Error('日期已更新');
           attendanceWrite_(campus,identity,input,Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss'));
@@ -1559,7 +1560,15 @@ function classPlanner_(input, boundBook) {
         else{
           const works=workStats_(campus),week=campusWeek_(campus,current,works);
           current.campus=campusHome_(current,campus,works,week);
-          if(identity)return campusDesk_(input,campus,current,permissions,identity,works,week);
+          const desk=identity&&campusDesk_(input,campus,current,permissions,identity,works,week);
+          if(!identity||identity.teacher||input.op==='passTask'){
+            try{syncTeacherDay_(campus,current,identity?.teacher?desk:null,input)}
+            catch(e){
+              if(identity?.teacher&&input.op==='trackRoutine')throw e;
+              if(identity?.teacher)desk.briefError='摘要同步失敗，請檢查「教師班務追蹤」並重新整理。';
+            }
+          }
+          if(identity)return desk;
         }
       }
       catch(e) {
@@ -2020,6 +2029,7 @@ function campusTabs_(tab,ss,basicOnly=false){
   create('異常回報',['時間','類型','說明','回報人','狀態','處理時間','編號']);
   create('自主紀錄',['日期','座號','工作代碼','項目','時間']);
   create('班務日結',['日期','完成','工作總數','幹部完成','幹部任務',SKY_DAILY_RATE_]);
+  create('教師班務追蹤',['日期','每日摘要','追蹤項目（系統紀錄）']);
   extend('班務日結',6,[SKY_DAILY_RATE_]);
   create('議事設定',['設定','值','說明'],[
     ['開放提案','是','填否可暫停新提案'],['每人待決上限','2','待審或表決中的件數'],
@@ -2121,6 +2131,10 @@ function campusCandidate_(row,rules){
 function stewardSettings_(){
   return [
     ['智慧班務管家','開放','開放／停用。班務工作 D 欄對應作息時間 A 欄，留空為全天。同時段依列序排列。'],
+    ['教師逾時分鐘','30','時段結束後幾分鐘提醒老師，0–180。留空用 30，填停用可關閉。'],
+    ['未指派提醒','開放','開放／停用。幹部無人代理時提醒教師。'],
+    ['點名待確認提醒','開放','開放／停用。幹部初點後提醒教師確認。'],
+    ['作業關注提醒','開放','開放／停用。條件沿用自治設定的教師關注天數、每週關注次數。'],
     ['自主支援','開放','開放／先求援／停用。先求援由原值日生提出，其他到校同學可接手。'],
     ['可支援值日','全部','填「全部」或用頓號分隔工作名稱。僅限未指定幹部的值日工作。'],
     ['班務代理','開放','開放／停用。本人確認缺席後，幹部名冊 L 欄的在校幹部代理班務，不增加其他權限。'],
@@ -3007,6 +3021,68 @@ function campusAlerts_(works,today,monday,threshold,count){
   }
   return open.map(r=>({...r,flag:r.days>=threshold||(tally.get(r.seat)||0)>=count}));
 }
+// The shared planner updates one daily snapshot. Only the teacher response receives the watch list.
+function syncTeacherDay_(c,state,desk,input){
+  const {today,ss,tickets}=c,{items,slots,version}=state.routine;
+  const sheet=ss.getSheetByName('教師班務追蹤');
+  const [header,...rows]=sheet.getRange(1,1,sheet.getLastRow(),3).getDisplayValues();
+  if(header.join('|')!=='日期|每日摘要|追蹤項目（系統紀錄）')throw Error('請檢查教師班務追蹤的欄名');
+  const index=rows.findIndex(r=>r[0]===today);
+  const count=fn=>items.filter(fn).length;
+  const done=count(t=>t.status!=='待完成');
+  const helped=new Set(tickets.filter(r=>r[2]==='值日支援'&&r[6]==='完成'&&r[7].startsWith(today)).map(r=>r[9])).size;
+  const handoffs=tickets.filter(r=>r[2]==='交接'&&r[1].startsWith(today)).length;
+  const acting=count(t=>t.duty&&!t.handoff&&c.people.some(p=>
+    [p[0],p[1]].includes(t.duty)&&p[1]!==p[11]&&p[11]&&dutyOwner_(p,c)===p[11]));
+  const work=desk?desk.works.filter(w=>w.date===today):state.campus.progress;
+  const submitted=work.reduce((n,w)=>n+w.done,0),due=work.reduce((n,w)=>n+w.total,0);
+  const points=state.sky?.vote?.todayWork;
+  const summary=['班務 '+done+' / '+items.length, due?'作業收取 '+submitted+' / '+due:'今日無收件',
+    '互助 '+helped+' 次','代理 '+acting+' 項','交接 '+handoffs+' 次',
+    points?'班務 '+done*points.rate+' 點':''].filter(Boolean).join(' · ');
+  const pending=items.filter(t=>t.status==='待完成');
+  const previous=rows[index]?.[2]||'[]';
+  const pins=JSON.parse(previous).filter(p=>pending.some(t=>t.id===p.id));
+  const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
+  if(desk&&input.op==='trackRoutine'){
+    if(!desk.teacher||input.day!==today||!stamp.startsWith(today)||input.workVersion!==version)throw Error('班務已變更，請更新');
+    const task=pending.find(t=>t.id===input.item),at=pins.findIndex(p=>p.id===input.item);
+    if(!task||typeof input.follow!=='boolean'||input.follow===(at>=0))throw Error('追蹤狀態已更新，請重新整理');
+    if(input.follow)pins.push({id:task.id,label:task.label,since:stamp.slice(11,16)});
+    else pins.splice(at,1);
+  }
+  const encoded=JSON.stringify(pins);
+  if(index<0||rows[index][1]!==summary||encoded!==previous){
+    sheet.getRange(index<0?rows.length+2:index+2,1,1,3).setNumberFormat('@').setValues([[today,summary,encoded]]);
+    SpreadsheetApp.flush();
+  }
+  if(!desk){
+    state.campus.cooperation={helped,handoffs};
+    return;
+  }
+  const time=stamp.slice(11,16),minute=Number(time.slice(0,2))*60+Number(time.slice(3));
+  const v=c.self['教師逾時分鐘'],limit=/^\d+$/.test(v)&&+v<=180?+v:30;
+  const alerts=[],watch=[];
+  for(const task of pending){
+    const reasons=[],pin=pins.find(p=>p.id===task.id);
+    const matches=slots.filter(s=>s.name===task.slot);
+    if(task.duty&&c.self['未指派提醒']!=='停用'&&['待指派','教師'].includes(task.owner))reasons.push('待指派');
+    if(v!=='停用'&&matches.length===1&&minute-matches[0].end>=limit)
+      reasons.push('逾時 '+(minute-matches[0].end)+' 分');
+    if(pin||reasons.length)watch.push({id:task.id,label:task.label,slot:task.slot,
+      reason:reasons.join(' · '),since:pin?.since||'',support:task.support==='支援中'});
+  }
+  const add=(label,n,tab)=>{if(n)alerts.push({label,n,tab})};
+  add('待處理回報',desk.issues.length,'回報');
+  add('求助需協助',desk.service.list.filter(r=>!['完成','已交接'].includes(r.status)&&(r.overdue||r.owner==='教師')).length,'自主求助');
+  if(c.self['點名待確認提醒']!=='停用')add('點名待確認',desk.roll.filter(r=>r.pending).length,'點名');
+  if(c.self['作業關注提醒']!=='停用')add('作業需追蹤',desk.alerts.filter(a=>a.flag).length,'任務');
+  add('提案待審',desk.council.items.filter(r=>r.status==='待審核').length,'班級提案');
+  add('聯絡簿待轉收件',desk.candidates.length,'收件');
+  desk.brief={time,summary,helped,acting,handoffs,done,total:items.length,submitted,due,alerts,watch,
+    count:watch.filter(t=>t.reason).length+alerts.reduce((n,r)=>n+r.n,0),
+    recent:rows.filter(r=>r[0]<today&&r[1]).slice(-6).reverse().map(r=>[r[0],r[1],JSON.parse(r[2]||'[]').map(p=>p.label)])};
+}
 function campusDesk_(input,c,state,permissions,who,works,week){
   const {ss,today,cfg,num}=c,{role,seat,staff,teacher}=who;
   const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
@@ -3025,7 +3101,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   else if(op==='read'){
     try{out.hub=hubDesk_(c,state,who,{},stamp)}catch(e){out.hubError='請檢查議會、專案及學期成長資料'}
   }
-  if(['v4','ask','handleHelp','passTask','challengeVote','offerSupport','takeSupport','returnSupport'].includes(op)){
+  if(op==='trackRoutine'&&teacher||['v4','ask','handleHelp','passTask','challengeVote','offerSupport','takeSupport','returnSupport'].includes(op)){
     // Applied under the same planner lock as attendance and routine updates.
   }else if(councilOp){
     // Council writes and reads share the existing planner lock.
@@ -3133,7 +3209,7 @@ function hubLayouts_(){
 function hubChoices_(name,key,i){
   const yes=['是','否'],on=['開放','停用'];
   if(name==='自主班務設定'&&key==='自主支援')return ['開放','先求援','停用'];
-  if(name==='自主班務設定'&&key==='班務代理')return on;
+  if(name==='自主班務設定'&&['班務代理','未指派提醒','點名待確認提醒','作業關注提醒'].includes(key))return on;
   if(name==='城市名片')return ({主題:['櫻花','森林','星空','蒸汽','海洋','魔法'],城市地標:['風車','燈塔','星樹','無'],地標位置:['東側','西側'],橋燈:['金色','冰藍','粉紅'],開放學生專案:yes})[key];
   if(name==='自主班務設定')return ({智慧班務管家:on,班務逾時提示:on,校園天氣:['自動','晴天','陰天','雨天','雪天','關閉'],校園時光:['自動','清晨','上午','中午','下午','傍晚','夜晚','關閉'],群體互動:on,幹部交接:on,挑戰開票:['自動','開票','暫停']})[key];
   if(name==='自治設定')return ({自動收件:['確認','自動','關閉'],課前提示音:yes,開放回報:yes,自動切換:yes})[key];
@@ -3188,6 +3264,9 @@ function hubSettings_(c,who,input){
       }
       if(!row[0]||!row[1])throw Error('不可空白');
     }else if(name==='班務導航'&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(row[0]))throw Error('請使用 HH:mm');
+    else if(name==='自主班務設定'&&row[0]==='教師逾時分鐘'){
+      if(row[1]&&row[1]!=='停用'&&(!/^\d+$/.test(row[1])||+row[1]>180))throw Error('請填 0 至 180 分鐘或停用');
+    }
     else if(name==='自主班務設定'&&row[0]==='逾時寬限分鐘'&&+row[1]>180)throw Error('寬限時間請填 0 至 180 分鐘');
     else if(name==='每週挑戰'&&(!row[0]||!/^\d+$/.test(row[2])||+row[2]<1||grid.some((r,j)=>j!==idx&&r[0]===row[0])))throw Error('名稱不得重複，目標須為正整數');
     else if(name==='城市名片'&&(!row[1]||row[1].length>({城市名稱:12,吉祥物:8,班級宣言:30}[row[0]]||30)))throw Error('名稱不可空白或過長');
