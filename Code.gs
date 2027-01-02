@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2027.01.02.1';
+const CLASS_RELEASE_ = '2027.01.02.2';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -451,6 +451,9 @@ function doPost(e) {
       result = exportSeatingToSheet(data.exportData || data);
     }
 
+    if(['submitMissingText','processHandwritingImage','processAudioInput','processMissingAudio'].includes(action)){
+      try{invalidatePlanner_(getClassSpreadsheet())}catch(e){/* response must survive a cache outage */}
+    }
     return ContentService.createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -1426,19 +1429,86 @@ function plannerView_(plan,base,people,today,monday,eventCount){
 }
 
 // Request-local only. Combine header validation with the first read of small tables.
-function plannerBook_(book,staffRead){
+// Never persist identities, permissions, live work, ballots or award rules in this cache.
+function invalidatePlanner_(book){
+  try{CacheService.getScriptCache().put('planEdit:'+book.getId(),Utilities.getUuid(),600)}
+  catch(e){/* CacheService is optional */}
+}
+function onEdit(e){if(e?.source)invalidatePlanner_(e.source)}
+function plannerSnapshot_(book){
+  try{
+    const id=book.getId(),cache=CacheService.getScriptCache();
+    const edit=cache.get('planEdit:'+id)||'initial';
+    const key='plan:'+CLASS_RELEASE_+':'+id+':'+edit;
+    const raw=cache.get(key);
+    const snapshot={revision(scope){
+      try{
+        const k=key+':revision';
+        let version=cache.get(k);
+        if(!version){version=Utilities.getUuid();cache.put(k,version,12)}
+        return version+':'+scope+':'+Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm');
+      }catch(e){return ''}
+    },changed(){try{cache.remove(key+':revision')}catch(e){/* short TTL */}}};
+    if(raw)return {...snapshot,saved:JSON.parse(raw)};
+    return {...snapshot,save(value){
+      try{
+        const json=JSON.stringify(value);
+        if(json.length<22000)cache.put(key,json,45);
+      }catch(e){/* next call can rebuild */}
+    }};
+  }catch(e){return {}}
+}
+// Only omit whole sections that the caller already has. Authenticate and recompute
+// before comparison, including on no-change reads and after role changes.
+function plannerDelta_(value,known,revision=''){
+  if(!known||typeof known!=='object'||!value?.success)return value;
+  const versions={},reuse=[];
+  // The roster is much larger than the vote/point changes inside sky.
+  if(value.sky?.avatars){
+    const {avatars,...sky}=value.sky;
+    value={...value,sky,plannerAvatars:avatars};
+  }
+  for(const [key,part] of Object.entries(value)){
+    if(!part||typeof part!=='object'||JSON.stringify(part).length<400)continue;
+    versions[key]=routineDigest_(part);
+    if(known[key]===versions[key])reuse.push(key);
+  }
+  if(revision)versions.sync=revision;
+  const result={...value,plannerDelta:{versions,reuse}};
+  for(const key of reuse)delete result[key];
+  return result;
+}
+function plannerBook_(book,staffRead,snapshot,readOnly){
   const tabs=new Map(),firstRead=new Map();
+  const saved=snapshot.saved,headers={},settings={};
+  const reusable=new Set(['班務導航','城市名片']);
+  const verify=new Set(['班務權限','幹部名冊','班務完成紀錄','求助與交接','班務工作','班務日結',
+    '教師班務追蹤','建設票箱','建設投票','班級週報','作業清單','作業收取紀錄','校園建設','班級回憶館',
+    '挑戰票箱','吉祥物票選','班旗票選','班務異動','自主班務設定']);
+  if(saved&&book.getSheets)for(const s of book.getSheets())tabs.set(s.getName(),s);
   const widths=new Map(Object.entries({'假日臨時排班':3,'自治設定':2,'議事設定':2,'情境提醒':6,
     '城市名片':2,'自主班務設定':2,'班務導航':5,'天空擴建':3,'城市建設':4,'共同任務':4,
     '休閒偏好':2,'校園生活':7,'校園角色':6,'學期成長':6,'自治專案':8,'班級議會':8}));
   if(staffRead)for(const name of ['休閒偏好','校園生活','校園角色'])widths.delete(name);
   return {
+    setting(name,read){
+      const value=readOnly&&saved?.settings[name]||read();
+      settings[name]=value;
+      return value;
+    },
+    saveSnapshot(){snapshot.save?.({headers,settings})},
     header(name,s){
+      // Critical write targets and authentication sheets are always checked.
+      if(saved?.headers[name]&&!verify.has(name)){
+        if(readOnly&&reusable.has(name)&&saved.settings[name])firstRead.set(name,saved.settings[name]);
+        return saved.headers[name];
+      }
       const w=widths.get(name);
-      if(!w)return s.getRange(1,1).getDisplayValue();
+      if(!w)return headers[name]=s.getRange(1,1).getDisplayValue();
       const [head,...rows]=s.getRange(1,1,Math.max(1,s.getLastRow()),w).getDisplayValues();
       firstRead.set(name,rows);
-      return head[0];
+      if(reusable.has(name))settings[name]=rows;
+      return headers[name]=head[0];
     },
     consume(name,w){
       if(widths.get(name)!==w||!firstRead.has(name))return;
@@ -1451,6 +1521,8 @@ function plannerBook_(book,staffRead){
       return tabs.get(name);
     },
     insertSheet(name){
+      invalidatePlanner_(book);
+      if(saved){delete saved.headers[name];delete saved.settings[name]}
       const s=book.insertSheet(name);tabs.set(name,s);return s;
     }
   };
@@ -1507,7 +1579,30 @@ function classPlanner_(input, boundBook) {
     const book=boundBook||getClassSpreadsheet();
     mark('book');
     const staffRead=input.action==='campusDesk'&&input.mode!=='student'&&(!input.op||input.op==='read');
-    const ss=!boundBook&&['getClassPlanner','changeRoutine','campusDesk'].includes(input.action)?plannerBook_(book,staffRead):book;
+    const reading=input.action==='getClassPlanner'||input.action==='campusDesk'&&(!input.op||input.op==='read');
+    if(boundBook||!reading&&!combined&&input.action!=='changeRoutine')invalidatePlanner_(book);
+    const snapshot=timed?plannerSnapshot_(book):{};
+    if(!reading)snapshot.changed?.();
+    const boardRead=!boundBook&&input.action==='getClassPlanner'&&input.boardVersions;
+    const boardRevision=boardRead?snapshot.revision?.('board'):'';
+    if(boardRevision&&input.boardVersions.sync===boardRevision)return {success:true,plannerUnchanged:true};
+    let deskRevision='';
+    // A quick teacher refresh still checks current credentials, including
+    // conflicting officer logins. Never use this shortcut for a staff role.
+    if(quick&&staffRead&&input.deskVersions?.sync&&snapshot.revision){
+      const current=snapshot.revision('teacher');
+      if(current&&current===input.deskVersions.sync){
+        const access=book.getSheetByName('班務權限');
+        if(access?.getRange('A1').getDisplayValue()==='班務角色'&&
+           plannerAuthorize_(access,input)==='教師'){
+          mark('authAndIntake');
+          const same={success:true,plannerUnchanged:true};
+          if(input.diagnostics===true)measuredDesk=same;
+          return same;
+        }
+      }
+    }
+    const ss=timed?plannerBook_(book,staffRead,snapshot,reading):book;
     const basicOnly=!!boundBook&&input.basicOnly===true;
     const basic=teacherTabs_().basic;
     const today = Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
@@ -1594,6 +1689,15 @@ function classPlanner_(input, boundBook) {
       mark('classData');
       if(input.action==='campusDesk'){
         identity=campusIdentity_(input,permissions,campus);
+        if(quick&&reading&&input.deskVersions&&(identity.teacher||identity.seat)){
+          deskRevision=snapshot.revision?.(identity.teacher?'teacher':'student'+identity.seat);
+          if(deskRevision&&input.deskVersions.sync===deskRevision){
+            mark('authAndIntake');
+            const same={success:true,plannerUnchanged:true};
+            if(input.diagnostics===true)measuredDesk=same;
+            return same;
+          }
+        }
         if(identity.seat&&(!input.op||input.op==='read'))campus.onlySeat=identity.seat;
         if(combined){
           if(!['完成','確認','重開'].includes(input.operation)||identity.seat&&input.operation!=='完成')throw Error('未授權的班務操作');
@@ -1615,7 +1719,8 @@ function classPlanner_(input, boundBook) {
     const ranges=dateCount>0?dates.getRange(2,1,dateCount,2).getValues().map(r=>r.map(v=>
       v instanceof Date ? Utilities.formatDate(v,ss.getSpreadsheetTimeZone(),'yyyy-MM-dd') : String(v).trim())):[];
     if(!log.getRange('H1').getValue()) log.getRange('H1').setValue('操作角色');
-    const base = timetable.getRange('B2:F9').getDisplayValues().flat().map(x=>x.trim());
+    const readBase=()=>timetable.getRange('B2:F9').getDisplayValues().flat().map(x=>x.trim());
+    const base=ss.setting?ss.setting('班級課表',readBase):readBase();
     const config = duty.getRange(2,1,Math.min(101,Math.max(1,duty.getLastRow()-1)),3).getDisplayValues();
     let people = config.map(r=>r[0].trim()).filter(Boolean);
     if (!people.length&&campus.rotation)people=campus.rotation;
@@ -1676,10 +1781,13 @@ function classPlanner_(input, boundBook) {
             }
           }
           mark('summary');
-          if(combined&&input.withBoard===true)desk.board=current;
+          ss.saveSnapshot?.();
+          if(combined&&input.withBoard===true)desk.board=plannerDelta_(current,input.boardVersions);
           if(identity){
-            if(timed&&input.diagnostics===true)measuredDesk=desk;
-            return desk;
+            const output=reading?plannerDelta_(desk,input.deskVersions,deskRevision):desk;
+            mark('sync');
+            if(timed&&input.diagnostics===true)measuredDesk=output;
+            return output;
           }
         }
       }
@@ -1687,7 +1795,8 @@ function classPlanner_(input, boundBook) {
         if(input.action==='changeRoutine'||identity) throw e;
         current.routineError=String(e.message||e);
       }
-      return current;
+      return input.action==='getClassPlanner'&&!current.routineError&&!current.campusError?
+        plannerDelta_(current,input.boardVersions,boardRevision):current;
     }
     if (routineRead) return withRoutines(state);
     if (input.revision!==state.revision) throw Error('資料已更新，請重新整理再操作');
@@ -1914,13 +2023,15 @@ function routineTransition_(item,op,role){
 function routines_(tabs,state,input,permissions,campus,who){
   const {times,work,log}=tabs;
   const rows=classRows_;
-  const day=routineDay_(state,rows(times,7),rows(work,7));
+  const slots=()=>rows(times,7);
+  const day=routineDay_(state,campus?.ss?.setting?campus.ss.setting('作息時間',slots):slots(),rows(work,7));
   if(campus?.self&&campus.self['智慧班務管家']!=='停用'){
     const grace=campus.self['逾時寬限分鐘'];
     day.steward={grace:/^\d+$/.test(grace)&&+grace<=180?+grace:15,alerts:campus.self['班務逾時提示']!=='停用'};
   }
   if(campus&&!campus.error)campusTasks_(day,campus);
-  const history=log.getLastRow()>1?log.getRange(2,1,log.getLastRow()-1,1)
+  let lastRow=log.getLastRow();
+  const history=lastRow>1?log.getRange(2,1,lastRow-1,1)
     .createTextFinder(state.today).matchEntireCell(true).findAll():[];
   const latest=new Map();
   if(history.length){
@@ -1931,7 +2042,7 @@ function routines_(tabs,state,input,permissions,campus,who){
   }
   day.items.forEach(t=>{if(latest.has(t.id)) t.status=latest.get(t.id);});
   if(campus&&!campus.error)prepareSupport_(day,campus);
-  const version=()=>routineDigest_([state.today,state.revision,day.items,log.getLastRow()]);
+  const version=()=>routineDigest_([state.today,state.revision,day.items,lastRow]);
   if(who&&['offerSupport','takeSupport','returnSupport'].includes(input.op)){
     if(input.day!==state.today||input.workVersion!==version())throw Error('班務已更新，請重新整理再接手');
     changeSupport_(day,campus,who,input);
@@ -1960,7 +2071,7 @@ function routines_(tabs,state,input,permissions,campus,who){
     const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
     if(!stamp.startsWith(state.today)) throw Error('日期已變更，請更新');
     const row=[state.today,item.id,item.group,item.label,item.owner,item.status,stamp,role];
-    log.getRange(log.getLastRow()+1,1,1,8).setNumberFormat('@').setValues([row.map(v=>v.startsWith('=')?"'"+v:v)]);
+    log.getRange(++lastRow,1,1,8).setNumberFormat('@').setValues([row.map(v=>v.startsWith('=')?"'"+v:v)]);
     if(support&&input.op==='完成'){
       finishSupport_(campus,support,item.support==='支援中'?'完成':'已結束',stamp);
     }

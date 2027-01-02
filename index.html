@@ -3192,6 +3192,7 @@ function initTeacherSchedule() {
 }
 
 function initPlanner() {
+  const sections=window.boardSections=plannerSections();
   if (isDemoMode()&&!trialMode) return;
   const el = id=>document.getElementById(id);
   const panel=el('planPanel'), content=el('planContent'), confirmBox=el('planConfirm');
@@ -3366,7 +3367,9 @@ function initPlanner() {
     el('planStatus').textContent=change?'正在同步…':'讀取中…';
     try{
       const work=change?.action==='changeRoutine';
-      const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):await callGAS('getClassPlanner');
+      const read=sections();
+      const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):
+        read.apply(await callGAS('getClassPlanner',{boardVersions:read.versions}));
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
       if(!change&&!trialMode&&!isDemoMode())reportPlatformActivity().catch(()=>{});
       acceptPlanner(r,work?(trialMode?'試用班已同步':'已同步至試算表'):'');

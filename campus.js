@@ -1,5 +1,37 @@
+// Private, immutable comparison base per open desk or board. A response from
+// an older class script simply clears the base and remains a full response.
+function plannerSections(){
+  let base={versions:{},parts:{}};
+  return ()=>{
+    const previous=base;
+    return {versions:previous.versions,apply(result){
+      if(!result?.success)return result;
+      if(result.plannerUnchanged){
+        if(!previous.full)throw Error('請重新載入班務');
+        return JSON.parse(previous.full);
+      }
+      const {plannerDelta,...value}=result;
+      const versions=plannerDelta?.versions||{},parts={};
+      for(const k of plannerDelta?.reuse||[]){
+        if(!versions[k]||previous.versions[k]!==versions[k]||!Object.hasOwn(previous.parts,k)){
+          base={versions:{},parts:{}};
+          throw Error('資料版本已變更，請重新整理');
+        }
+        value[k]=JSON.parse(previous.parts[k]);
+      }
+      for(const k of Object.keys(versions))parts[k]=JSON.stringify(value[k]);
+      if(value.plannerAvatars){
+        value.sky={...value.sky,avatars:value.plannerAvatars};
+        delete value.plannerAvatars;
+      }
+      base={versions,parts,full:versions.sync?JSON.stringify(value):null};
+      return value;
+    }};
+  };
+}
 // Shared classroom screen. Credentials live only for the open dialog.
 function campusDesk(student=false,initial='',{fromConstruction=false}={}){
+  const sections=plannerSections();
   const box=document.createElement('dialog');
   box.className='work-dialog campus-desk';
   box.setAttribute('aria-label',student?'我的任務':'班務工作台');
@@ -544,7 +576,10 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
         if(!r?.success)throw Error(r?.error||'未能完成');
         if(!box.open)return;
       }
-      const request=()=>callGAS('campusDesk',{...auth,day,quick,expandDesk:!!data?.quick&&!quick,...(combined?
+      const deskRead=sections(),boardRead=combined&&window.boardSections?.();
+      const request=()=>callGAS('campusDesk',{...auth,day,quick,
+        deskVersions:op==='read'?deskRead.versions:undefined,boardVersions:boardRead?.versions,
+        expandDesk:!!data?.quick&&!quick,...(combined?
         {...extra,operation:extra.op,op:'reportRoutine',withBoard:!!window.acceptRoutineBoard}:op==='routine'?{}:{op,...extra})});
       let result;
       try{result=await request()}catch(e){result={success:false,error:e.message}}
@@ -556,6 +591,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       }
       if(!box.open)return;
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
+      if(op==='read')result=deskRead.apply(result);
+      if(result.board&&boardRead)result.board=boardRead.apply(result.board);
       if(result.receipt){
         if(!combined||!student||!data.quick||result.today!==day)throw Error('請更新今日任務');
         const duties=result.duties.map(t=>({...t,personal:false}));

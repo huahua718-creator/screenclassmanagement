@@ -164,7 +164,7 @@ test('opt-in timings include only numeric stages on authenticated desks',()=>{
   const {total,stages}=campus({op:'read',quick:true,diagnostics:true}).plannerMs;
   assert.ok(Object.values(stages).every(n=>Number.isFinite(n)&&n>=0));
   assert.ok(total>=Object.values(stages).reduce((a,b)=>a+b,0));
-  assert.deepEqual(Object.keys(stages),['lock','book','sheets','classData','authAndIntake','schedule','routine','homework','weekAndCity','desk','summary','release']);
+  assert.deepEqual(Object.keys(stages),['lock','book','sheets','classData','authAndIntake','schedule','routine','homework','weekAndCity','desk','summary','sync','release']);
 });
 test('quick desk preserves teacher totals, officer rights and student tasks before a full read',()=>{
   const {state,campus,passwords}=setup();
