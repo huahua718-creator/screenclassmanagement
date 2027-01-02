@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2027.01.02.2';
+const CLASS_RELEASE_ = '2027.01.02.3';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1571,7 +1571,9 @@ function classPlanner_(input, boundBook) {
   const quick=input.action==='campusDesk'&&input.quick===true&&!boundBook&&(
     !input.op||input.op==='read'||(input.mode==='student'&&['offerSupport','takeSupport','returnSupport'].includes(input.op)));
   const receipt=combined&&input.quick===true&&input.mode==='student'&&input.operation==='完成';
-  const path=quick?'desk.quick':combined?'routine.report':input.action;
+  const tasksOnly=!boundBook&&input.tasksOnly===true&&input.mode==='student'&&
+    (receipt||quick&&(!input.op||input.op==='read'));
+  const path=tasksOnly?(receipt?'routine.commit':'student.tasks'):quick?'desk.quick':combined?'routine.report':input.action;
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
@@ -1585,7 +1587,7 @@ function classPlanner_(input, boundBook) {
     if(!reading)snapshot.changed?.();
     const boardRead=!boundBook&&input.action==='getClassPlanner'&&input.boardVersions;
     const boardRevision=boardRead?snapshot.revision?.('board'):'';
-    if(boardRevision&&input.boardVersions.sync===boardRevision)return {success:true,plannerUnchanged:true};
+    if(boardRevision&&input.boardVersions.sync===boardRevision&&!input.settleRoutine)return {success:true,plannerUnchanged:true};
     let deskRevision='';
     // A quick teacher refresh still checks current credentials, including
     // conflicting officer logins. Never use this shortcut for a staff role.
@@ -1646,7 +1648,7 @@ function classPlanner_(input, boundBook) {
       s.getRange('A2:B').setNumberFormat('yyyy-mm-dd');
       s.getRange('A1').setNote('單日只填起始日，連假可填含首尾的日期區間。例 2027-02-01');
     });
-    if(boundBook || ['getClassPlanner','campusDesk','studentCenter'].includes(input.action) || input.action.startsWith('homework')) homeworkTabs_(tab);
+    if(boundBook || ['getClassPlanner','campusDesk','studentCenter'].includes(input.action) || input.action.startsWith('homework')) homeworkTabs_(tab,tasksOnly);
     if(input.action==='markSingleStudentCompleted'){
       if(String(input.itemTitle).startsWith('【收件】')) throw Error('請從「收作業」登記補交，保留操作紀錄');
       if(officerRows_(permissions).length){
@@ -1680,17 +1682,17 @@ function classPlanner_(input, boundBook) {
     try{
       routineTabs=routineTabs_(tab);
       const boardOnly=!boundBook&&(receipt||input.action==='getClassPlanner'||input.action==='changeRoutine');
-      campusTabs_(tab,ss,basicOnly,quick,boardOnly);
+      campusTabs_(tab,ss,basicOnly,quick||tasksOnly,boardOnly&&!tasksOnly,tasksOnly);
       mark('sheets');
       if(boundBook)return {success:true};
-      campus=campusData_(ss,today);
+      campus=campusData_(ss,today,tasksOnly);
       campus.staffRead=staffRead;
       campus.quick=quick;
       mark('classData');
       if(input.action==='campusDesk'){
         identity=campusIdentity_(input,permissions,campus);
         if(quick&&reading&&input.deskVersions&&(identity.teacher||identity.seat)){
-          deskRevision=snapshot.revision?.(identity.teacher?'teacher':'student'+identity.seat);
+          deskRevision=snapshot.revision?.(identity.teacher?'teacher':(tasksOnly?'tasks':'student')+identity.seat);
           if(deskRevision&&input.deskVersions.sync===deskRevision){
             mark('authAndIntake');
             const same={success:true,plannerUnchanged:true};
@@ -1762,6 +1764,36 @@ function classPlanner_(input, boundBook) {
       try {
         current.routine=routines_(routineTabs,current,input,permissions,campus,identity);
         mark('routine');
+        if(tasksOnly){
+          // Daily totals are a replaceable projection of the locked completion log.
+          // The next full board read settles the week, city and teacher summary.
+          const todayWork=campusWeek_(campus,current,[],receipt?'commit':'preview');
+          mark('daily');
+          const out=receipt?routineReceipt_(campus,current,identity):{
+            success:true,role:identity.role,today,quick:true,tasksOnly:true,
+            canReport:campus.cfg['開放回報']!=='否',workVersion:current.routine.version,
+            tasks:studentTasks_(ss,today,identity.seat,current.routine.items),
+            support:supportView_(campus,identity,current.routine.items)
+          };
+          out.todayWork=todayWork;
+          out.canReportRoutine=true;
+          if(receipt){
+            out.settleRoutine=true;
+            // Opt-in diagnostics only. The next public reconciliation needs
+            // neither the student's password nor permission to read private data.
+            if(input.diagnostics===true)try{
+              const ticket=Utilities.getUuid();
+              CacheService.getScriptCache().put('settleMs:'+ticket,'1',90);
+              out.timingTicket=ticket;
+            }catch(e){/* cache failures must not affect the receipt */}
+            if(input.withBoard===true)out.routinePatch={today,revision:current.revision,routine:current.routine};
+          }
+          mark('desk');
+          const result=receipt?out:plannerDelta_(out,input.deskVersions,deskRevision);
+          mark('sync');
+          if(input.diagnostics===true)measuredDesk=result;
+          return result;
+        }
         if(campus.error)current.campusError=campus.error;
         else{
           const works=workStats_(campus);
@@ -1795,8 +1827,15 @@ function classPlanner_(input, boundBook) {
         if(input.action==='changeRoutine'||identity) throw e;
         current.routineError=String(e.message||e);
       }
-      return input.action==='getClassPlanner'&&!current.routineError&&!current.campusError?
-        plannerDelta_(current,input.boardVersions,boardRevision):current;
+      if(input.action!=='getClassPlanner'||current.routineError||current.campusError)return current;
+      const output=plannerDelta_(current,input.boardVersions,boardRevision);
+      mark('sync');
+      if(timed&&input.settleRoutine===true&&typeof input.timingTicket==='string'&&
+         /^[a-f0-9-]{36}$/i.test(input.timingTicket))try{
+        const key='settleMs:'+input.timingTicket,cache=CacheService.getScriptCache();
+        if(cache.get(key)==='1'){cache.remove(key);measuredDesk=output}
+      }catch(e){/* still return the board */}
+      return output;
     }
     if (routineRead) return withRoutines(state);
     if (input.revision!==state.revision) throw Error('資料已更新，請重新整理再操作');
@@ -2083,13 +2122,14 @@ function routines_(tabs,state,input,permissions,campus,who){
 }
 
 function officerRights_(){ return ['調課','修正課表','輪值','班務確認','收作業','補交']; }
-function homeworkTabs_(tab){
+function homeworkTabs_(tab,rosterOnly=false){
   tab('幹部名冊',['職務','代號或座號','個人通行碼','啟用',...officerRights_()],s=>{
     s.getRange('A2:C101').setNumberFormat('@');
     s.getRange('D2:J101').insertCheckboxes();
     s.getRange('A1').setNote('每人一列，代號及通行碼不可重複。填入任一 A:C 後停用班務權限 B3，卸任請取消啟用並保留列。');
     s.getRange('C1').setNote('8 至 64 字，不得與班務權限重複。試算表僅限教師存取。');
   });
+  if(rosterOnly)return;
   tab('作業清單',['繳交日期','作業名稱','說明','停用'],s=>{
     s.getRange('A2:A').setNumberFormat('yyyy-mm-dd');
     s.getRange('B2:C').setNumberFormat('@');
@@ -2234,7 +2274,7 @@ function homework_(ss,permissions,input,today){
 }
 
 // V3.5–3.6. Keep identity and history inside the bound class.
-function campusTabs_(tab,ss,basicOnly=false,quick=false,boardOnly=false){
+function campusTabs_(tab,ss,basicOnly=false,quick=false,boardOnly=false,tasksOnly=false){
   function extend(name,col,labels){
     const s=ss.getSheetByName(name),r=s.getRange(1,col,1,labels.length);
     const before=r.getDisplayValues()[0];
@@ -2243,10 +2283,11 @@ function campusTabs_(tab,ss,basicOnly=false,quick=false,boardOnly=false){
   }
   extend('幹部名冊',11,['限定科目（逗號分隔）','代理人代號','可初點（是）','對應座號']);
   extend('班務工作',6,['負責職務或代號','確認人（教師／職務／自主）']);
-  if(!basicOnly)extend('作業清單',5,['科目','負責職務或代號']);
+  if(!basicOnly&&!tasksOnly)extend('作業清單',5,['科目','負責職務或代號']);
   extend('作息時間',7,['情境（到校／上課／午餐／午休／打掃／放學）']);
   if(basicOnly)return;
   function create(name,headers,rows=[]){
+    if(tasksOnly&&!['假日臨時排班','自治設定','出缺席紀錄','自主紀錄','班務日結','自主班務設定','求助與交接'].includes(name))return;
     if((quick||boardOnly)&&['班級議會','自治專案'].includes(name))return;
     if(quick&&name==='班務導航')return;
     if(boardOnly&&['學期成長','議事設定','班級提案','異常回報','自主紀錄'].includes(name))return;
@@ -2383,19 +2424,19 @@ function stewardSettings_(){
     ['班務逾時提示','開放','開放／停用。只在大屏顯示文字，不扣點。'],
     ['逾時寬限分鐘','15','0 至 180。從時段結束起算，0 為立即提醒。']];
 }
-function campusData_(ss,today){
+function campusData_(ss,today,tasksOnly=false){
   const read=(name,w)=>campusRead_(ss,name,w);
   const cfg=Object.fromEntries(read('自治設定',2));
   const num=(k,f)=>cfg[k]!==''&&Number.isFinite(+cfg[k])?Math.max(0,Math.floor(+cfg[k])):f;
-  const rules=read('情境提醒',6),attendance=read('出缺席紀錄',6);
+  const rules=tasksOnly?[]:read('情境提醒',6),attendance=read('出缺席紀錄',6);
   const students=read('Students',2).slice(1).filter(r=>r[0]&&r[1]);
   const seats=students.map(r=>campusSeat_(r[0])).filter(Boolean);
   const rotation=students.map(r=>r[0]+' 號');
   const roster=read('幹部名冊',14),people=roster.filter(r=>r[1]);
   const officers=roster.filter(r=>r[0]||r[1]||r[2]);
   const officersConfigured=officers.length>0;
-  const list=read('作業清單',6),history=read('作業收取紀錄',7);
-  const records=read('All_Records',5);
+  const list=tasksOnly?[]:read('作業清單',6),history=tasksOnly?[]:read('作業收取紀錄',7);
+  const records=tasksOnly?[]:read('All_Records',5);
   const candidates=[],known=new Set(list.map(r=>r[0]+'|'+r[1]));
   for(const row of records){
     const w=campusCandidate_(row,rules);
@@ -3092,11 +3133,11 @@ function skyWorld_(c,daily,state,works){
   world.title=String(c.ss.getSheetByName('Students').getRange('A1').getDisplayValue()).slice(0,18);
   return world;
 }
-function campusWeek_(c,state,works){
+function campusWeek_(c,state,works,dailyMode=''){
   const {ss,today,num}=c;
   const daily=ss.getSheetByName('班務日結'),past=classRows_(daily,6);
   const rate=String(num('班務點數',10));
-  if(past.some(row=>row[0]&&row[5]==='')){
+  if(!dailyMode&&past.some(row=>row[0]&&row[5]==='')){
     for(const row of past)if(row[0]&&row[5]==='')row[5]=rate;
     daily.getRange(2,6,past.length,1).setNumberFormat('@').setValues(past.map(row=>[row[5]]));
   }
@@ -3109,7 +3150,11 @@ function campusWeek_(c,state,works){
     sheet.getRange(i<0?rows.length+2:i+2,1,1,row.length).setNumberFormat('@').setValues([row]);
     rows[i<0?rows.length:i]=row;
   }
-  update(daily,past,snapshot);
+  if(dailyMode!=='preview')update(daily,past,snapshot);
+  if(dailyMode){
+    if(dailyMode==='commit')SpreadsheetApp.flush();
+    return c.cfg['浮空校園']==='關閉'?null:{done:snapshot[1],total:snapshot[2],rate:Number(snapshot[5])};
+  }
   const sheet=ss.getSheetByName('班級週報'),weeks=classRows_(sheet,11);
   const week=state.monday,range=d=>d>=week&&d<=today;
   const work=works.filter(w=>range(w.date)),days=past.filter(r=>range(r[0]));
@@ -3342,6 +3387,11 @@ function routineReceipt_(c,state,who){
     duties:items.filter(t=>t.group==='值日'&&!t.duty&&ownsDuty_(t,who.seat)),
     todayWork:state.sky?.vote?.todayWork,support:supportView_(c,who,items)};
 }
+function studentTasks_(ss,today,seat,items){
+  const done=new Set(campusRead_(ss,'自主紀錄',3).filter(r=>r[0]===today&&r[1]===seat).map(r=>r[2]));
+  return items.filter(t=>!t.duty&&(t.group!=='值日'||ownsDuty_(t,seat)))
+    .map(t=>({...t,personal:t.group!=='值日',status:t.group==='值日'?t.status:done.has(t.id)?'已完成':'待完成'}));
+}
 function campusDesk_(input,c,state,permissions,who,works,week){
   const {ss,today,cfg,num}=c,{role,seat,staff,teacher}=who;
   const stamp=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd HH:mm:ss');
@@ -3415,9 +3465,7 @@ function campusDesk_(input,c,state,permissions,who,works,week){
   const alerts=campusAlerts_(works,today,state.monday,num('教師關注天數',3),num('每週關注次數',3));
   out.workVersion=op==='passTask'?routineDigest_([today,state.revision,items,ss.getSheetByName('班務完成紀錄').getLastRow()]):state.routine.version;
   if(seat){
-    const done=campusRead_(ss,'自主紀錄',3).filter(r=>r[0]===today&&r[1]===seat).map(r=>r[2]);
-    out.tasks=items.filter(t=>!t.duty&&(t.group!=='值日'||t.owner.split('、').some(x=>campusSeat_(x)===seat)))
-      .map(t=>({...t,personal:t.group!=='值日',status:t.group==='值日'?t.status:done.includes(t.id)?'已完成':'待完成'}));
+    out.tasks=studentTasks_(ss,today,seat,items);
     out.works=works.filter(w=>!w.disabled&&w.date<=planDate_(today,1)).map(w=>{
       const status=w.rows.find(r=>r.seat===seat).status;
       return {date:w.date,title:w.title,status,returning:status==='請假'&&w.date<today,

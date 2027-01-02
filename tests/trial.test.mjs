@@ -189,6 +189,44 @@ test('quick desk preserves teacher totals, officer rights and student tasks befo
   state.sheets['自主班務設定'].find(r=>r[0]==='自主支援')[1]='停用';
   assert.equal(read(auth).support.enabled,false);
 });
+test('task-only login and two immediate reports settle once even after the original screen closes',()=>{
+  const {run,state,campus}=setup(),s=state.sheets,day=taipei().slice(0,10);
+  s['免輪值日期'].push([day]);s['假日臨時排班'].push([day,'01','啟用']);
+  const student=extra=>run('campusDesk',{op:'read',day,quick:true,tasksOnly:true,seatNo:'01',mode:'student',pwd:'1234',...extra});
+  const board=run('getClassPlanner'),base=board.sky.vote.todayWork;
+  const logs=s['班務完成紀錄'].length;
+  const before=JSON.stringify([s['班級週報'],s['教師班務追蹤'],s['建設票箱']]);
+  assert.throws(()=>student({pwd:'wrong'}),/密碼/);
+  const light=student({diagnostics:true});
+  assert.ok(light.tasksOnly&&!light.works&&!light.hub&&!light.council);
+  assert.equal(light.plannerMs.stages.weekAndCity,undefined);
+  assert.equal(light.plannerMs.stages.homework,undefined);
+  let version=light.workVersion;
+  const jobs=light.support.available.filter(t=>t.own).slice(0,2);
+  assert.equal(jobs.length,2);
+  for(const [i,job] of jobs.entries()){
+    const change={op:'reportRoutine',operation:'完成',item:job.id,workVersion:version,withBoard:true,diagnostics:true};
+    assert.throws(()=>student({...change,seatNo:'06'}),/值日生/);
+    const r=student(change);
+    assert.ok(r.settleRoutine&&r.receipt&&!r.board&&!r.brief);
+    assert.equal(r.routinePatch.routine.version,r.workVersion);
+    assert.equal(r.todayWork.done,base.done+i+1);
+    assert.equal(r.todayWork.rate,base.rate);
+    assert.equal(r.plannerMs.stages.weekAndCity,undefined);
+    assert.throws(()=>student(change),/更新/);
+    version=r.workVersion;
+  }
+  assert.equal(JSON.stringify([s['班級週報'],s['教師班務追蹤'],s['建設票箱']]),before);
+  assert.equal(+s['班務日結'].find(r=>r[0]===day)[1],base.done+2);
+  const recovered=run('getClassPlanner');
+  const retry=run('getClassPlanner',{settleRoutine:true});
+  assert.equal(recovered.sky.avatars.length,30);
+  assert.equal(recovered.sky.vote.todayWork.done,base.done+2);
+  assert.equal(retry.sky.vote.todayWork.done,base.done+2);
+  assert.equal(s['班務完成紀錄'].length,logs+2);
+  assert.equal(campus({quick:true}).brief.done,base.done+2);
+  assert.ok(student({tasksOnly:false}).works);
+});
 test('a duty receipt applies once, retains 30 avatars and has no teacher or other student fields',()=>{
   const {run,state,campus}=setup(),s=state.sheets,day=taipei().slice(0,10);
   s['免輪值日期'].push([day]);s['假日臨時排班'].push([day,'01','啟用']);

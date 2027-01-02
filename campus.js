@@ -147,6 +147,10 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
         body.append(note);
       }
     }
+    if(student&&data.tasksOnly){
+      body.append(button('查看作業、缺交與明日提醒',()=>run('read',{},'任務'),'cd-construction'));
+      return;
+    }
     if(student){
       heading('明天記得');line(data.tomorrow.join('、')||'暫無提醒');
       heading('我的作業');
@@ -546,6 +550,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       nav.append(button(label,()=>{active=label;draw()},label===active?'primary':''));
       if(label===active)show();
     }
+    if(data.tasksOnly)for(const label of ['自主求助','班級提案'])
+      nav.append(button(label,()=>run('read',{},label)));
     if(data.quick)for(const label of deferred){
       if(!student&&['我的造型','我的校園生活','建設投票'].includes(label))continue;
       if(student&&!data.todayWork&&['我的造型','我的校園生活','建設投票','吉祥物票選','班旗票選'].includes(label))continue;
@@ -570,7 +576,8 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       const combined=op==='routine'&&data?.canReportRoutine;
       const quickRead=op==='read'&&!loadTab&&!fromConstruction&&(!data||data.quick)&&
         ['','任務','摘要','管理中心','我來幫忙','工作中心'].includes(active);
-      const quick=!!(quickRead||student&&data?.quick&&(combined||['offerSupport','takeSupport','returnSupport'].includes(op)));
+      const loadWork=student&&data?.tasksOnly&&loadTab==='任務';
+      const quick=!!(quickRead||loadWork||student&&data?.quick&&(combined||['offerSupport','takeSupport','returnSupport'].includes(op)));
       if(op==='routine'&&!combined){
         const r=await callGAS('changeRoutine',{...auth,...extra,day});
         if(!r?.success)throw Error(r?.error||'未能完成');
@@ -578,6 +585,7 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
       }
       const deskRead=sections(),boardRead=combined&&window.boardSections?.();
       const request=()=>callGAS('campusDesk',{...auth,day,quick,
+        tasksOnly:!!(student&&quick&&!loadWork&&(op==='read'||combined)&&window.settleRoutineBoard),
         deskVersions:op==='read'?deskRead.versions:undefined,boardVersions:boardRead?.versions,
         expandDesk:!!data?.quick&&!quick,...(combined?
         {...extra,operation:extra.op,op:'reportRoutine',withBoard:!!window.acceptRoutineBoard}:op==='routine'?{}:{op,...extra})});
@@ -589,6 +597,9 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
         if(!box.open)return;
         result=await request();
       }
+      // The desk may have closed while the write was in flight.
+      const settling=combined&&result?.success&&result.settleRoutine===true;
+      if(settling)window.settleRoutineBoard(result.routinePatch);
       if(!box.open)return;
       if(!result?.success)throw Error(result?.error||'請先更新班級程式');
       if(op==='read')result=deskRead.apply(result);
@@ -599,10 +610,12 @@ function campusDesk(student=false,initial='',{fromConstruction=false}={}){
         result={...data,...result,tasks:[...duties,...data.tasks.filter(t=>t.personal)]};
       }
       const dirtyBefore=dirty;
-      if(op!=='read'&&!(op==='v4'&&extra.cmd==='edit'))dirty=true;
+      if(op!=='read'&&!settling&&!(op==='v4'&&extra.cmd==='edit'))dirty=true;
       lastRead=Date.now();
       if(combined&&result.board&&window.acceptRoutineBoard?.(result.board)&&!dirtyBefore)dirty=false;
       delete result.board;
+      delete result.routinePatch;
+      delete result.settleRoutine;
       if(!result.hub&&data?.hub&&!data.hub.partial)result.hub=data.hub;
       form.hidden=true;data=result;
       if(student&&data.life)window.SkyCampus?.updateLife?.(data);

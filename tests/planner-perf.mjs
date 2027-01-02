@@ -45,15 +45,20 @@ async function build(rev){
      const start=performance.now();
      const report=input.op==='reportRoutine';
      const request={...input,diagnostics:true};
+     if(rev==='local'&&input.mode==='student')request.tasksOnly=true;
      if(report||input.action==='getClassPlanner')request.boardVersions=board.versions;
      else request.deskVersions=read.versions;
+     let log;
+     ctx.console={info:line=>{const v=JSON.parse(line);if(v.type==='planner.ms')log=v}};
      const raw=ctx.classPlanner_(request);
      const {plannerMs,...out}=JSON.parse(JSON.stringify(raw));
+     if(label==='settle')assert.ok(plannerMs?.stages?.weekAndCity>=0);
      const bytes=Buffer.byteLength(JSON.stringify(out));
      const requestBytes=Buffer.byteLength(JSON.stringify(request));
      const value=report?{...out,board:board.apply(out.board)}:read.apply(out);
      const ms=performance.now()-start;
-     if(i>=5)(samples[label]??=[]).push({ms,bytes,requestBytes,...counts,...plannerMs?.stages,core:plannerMs?.total});
+     const timing=plannerMs||log;
+     if(i>=5)(samples[label]??=[]).push({ms,bytes,requestBytes,...counts,...timing?.stages,core:timing?.total});
      return value;
    }
    const view=measure('coldBoard',{action:'getClassPlanner'},boards);
@@ -63,7 +68,21 @@ async function build(rev){
    const t=measure('teacher',teacher,desk);
    const u=measure('student',student,browser.plannerSections());
    const report={...student,day,item:task.id,workVersion:u.workVersion,op:'reportRoutine',operation:'完成',withBoard:true};
+   const before=JSON.stringify(s['班級週報']);
    const r=measure('report',report,boards);
+   if(rev==='local'){
+     assert.equal(u.tasksOnly,true);
+     assert.ok(!u.works&&!u.council);
+     assert.equal(r.settleRoutine,true);
+     assert.equal(r.routinePatch.routine.items.find(t=>t.id===task.id).status,'已完成');
+     assert.equal(r.todayWork.done,u.todayWork.done+1);
+     assert.equal(JSON.stringify(s['班級週報']),before);
+     assert.equal(+s['班務日結'].find(row=>row[0]===day)[1],r.todayWork.done);
+     const settle={action:'getClassPlanner',settleRoutine:true,timingTicket:r.timingTicket};
+     assert.ok(settle.timingTicket);
+     r.board=measure('settle',settle,boards);
+     if(i===0)assert.equal(server().classPlanner_(settle).plannerMs,undefined);
+   }
    assert.equal(r.board.routine.items.find(t=>t.id===task.id).status,'已完成');
    assert.equal(JSON.stringify(r.board.sky.avatars),JSON.stringify(view.sky.avatars));
    const next=measure('refresh',teacher,desk);
@@ -72,7 +91,7 @@ async function build(rev){
    const reread=measure('unchanged',teacher,desk);
    assert.deepEqual(JSON.parse(JSON.stringify(reread)),JSON.parse(JSON.stringify(next)));
    if(i===0){
-     assert.throws(()=>server().classPlanner_(report),/更新/);
+     assert.throws(()=>server().classPlanner_({...report,tasksOnly:true}),/更新/);
      assert.equal(s['班務完成紀錄'].length,2);
      assert.throws(()=>server().classPlanner_({...teacher,pass:''}));
      if(rev==='local'){
@@ -113,12 +132,12 @@ async function build(rev){
  }
  return {cycle,samples,rev};
 }
-const pairs=await Promise.all(['e5891c7','local'].map(build));
+const pairs=await Promise.all(['80041d8','local'].map(build));
 for(let i=0;i<56;i++)for(const pair of i%2?[...pairs].reverse():pairs)pair.cycle(i);
 for(const {rev,samples} of pairs){
  const median=arr=>+arr.sort((a,b)=>a-b)[25].toFixed(3);
  for(const [name,rows] of Object.entries(samples)){
   console.log(rev,name,JSON.stringify(Object.fromEntries(Object.keys(rows[0]).filter(k=>rows[0][k]!=null).map(k=>[k,median(rows.map(r=>r[k]))]))));
  }
- console.log(rev,'report+refresh',median(samples.report.map((r,i)=>r.ms+samples.refresh[i].ms)));
+ console.log(rev,'report+settle+refresh',median(samples.report.map((r,i)=>r.ms+(samples.settle?.[i].ms||0)+samples.refresh[i].ms)));
 }

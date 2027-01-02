@@ -3349,7 +3349,42 @@ function initPlanner() {
     el('workDesk').dataset.individual=String(!!r.individualOfficers);
     routine?.update(r,message);
   }
-  window.currentRoutineVote=(day,version)=>state?.today===day&&state.routine?.version===version?state.sky?.vote:null;
+  let settlement=0,sequence=0,settleTimer,settleRunning=false;
+  window.currentRoutineVote=(day,version)=>!settlement&&state?.today===day&&state.routine?.version===version?state.sky?.vote:null;
+  // The log and daily total are already durable. Never resubmit a completion.
+  // Only reconcile a public board, even after logout. Coalesce bursts and retry once.
+  function queueSettlement(delay,attempt=0){
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(async()=>{
+      if(!settlement)return;
+      if(busy||confirmBox.open||settleRunning)return queueSettlement(800,attempt);
+      const ticket=settlement,read=sections();
+      settleRunning=true;
+      try{
+        const response=await callGAS('getClassPlanner',{settleRoutine:true,boardVersions:read.versions});
+        if(ticket!==settlement)return;
+        if(busy||confirmBox.open)return queueSettlement(800,attempt);
+        const full=read.apply(response);
+        if(!full?.success||!full.revision||!full.routine||full.skyError||full.campusError)throw Error();
+        acceptPlanner(full);render();
+        settlement=0;
+      }catch(e){
+        if(ticket!==settlement)return;
+        if(!attempt)queueSettlement(3500,1);
+        else el('planStatus').textContent='班務已記錄，請按更新重試城市結算';
+      }finally{settleRunning=false}
+    },delay);
+  }
+  window.settleRoutineBoard=patch=>{
+    settlement=++sequence;
+    queueSettlement(1200);
+    if(!busy&&!confirmBox.open&&patch?.routine&&state?.today===patch.today&&state.revision===patch.revision){
+      try{
+        acceptPlanner({...state,routine:patch.routine},'班務已記錄，城市結算中');
+        render();
+      }catch(e){el('planStatus').textContent='班務已記錄，正在重新載入看板'}
+    }
+  };
   window.acceptRoutineBoard=r=>{
     if(busy||confirmBox.open||!r?.success||!r.revision||!r.routine)return false;
     acceptPlanner(r);render();return true;
@@ -3360,6 +3395,7 @@ function initPlanner() {
   });
   async function sync(change) {
     if(busy||confirmBox.open) return;
+    const ticket=settlement;
     busy=true;
     routine?.locked(true);
     el('planRefresh').disabled=true;
@@ -3369,8 +3405,10 @@ function initPlanner() {
       const work=change?.action==='changeRoutine';
       const read=sections();
       const r=work?await callGAS('changeRoutine',change):change?await callGAS('changeClassPlanner',{...change,revision:state.revision}):
-        read.apply(await callGAS('getClassPlanner',{boardVersions:read.versions}));
+        read.apply(await callGAS('getClassPlanner',{boardVersions:read.versions,settleRoutine:!!ticket}));
+      if(ticket!==settlement)return;
       if(!r?.success||!r.revision) throw Error(r?.error||'請先更新正式版 Code.gs 並重新部署。');
+      if(!change&&ticket&&r.routine&&!r.skyError&&!r.campusError)settlement=0;
       if(!change&&!trialMode&&!isDemoMode())reportPlatformActivity().catch(()=>{});
       acceptPlanner(r,work?(trialMode?'試用班已同步':'已同步至試算表'):'');
       render(change&&!work?change.kind+(trialMode?'已同步至試用班':'已同步至試算表'):'');
