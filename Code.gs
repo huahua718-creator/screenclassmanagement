@@ -13,7 +13,7 @@
 const DEFAULT_FALLBACK_API_KEY = "";
 
 // 開啟可編輯的副本時記住其容器。網頁應用程式不依賴「目前試算表」。
-const CLASS_RELEASE_ = '2027.01.01.6';
+const CLASS_RELEASE_ = '2027.01.02.1';
 const CLASS_TEMPLATE_ID_ = '1HJXwmHmgxBNAXl8P7lDDu2wvO80jyYHSp_On7ddHyaU';
 function onOpen(e) {
   const book = e && e.source || SpreadsheetApp.getActiveSpreadsheet();
@@ -1489,6 +1489,7 @@ function classPlanner_(input, boundBook) {
   // Only durations and fixed operation names reach the execution log.
   const timed=!boundBook&&['campusDesk','getClassPlanner','changeRoutine'].includes(input.action);
   const stages={},started=Date.now();
+  let measuredDesk;
   let last=started;
   function mark(name){
     if(!timed)return;
@@ -1676,7 +1677,10 @@ function classPlanner_(input, boundBook) {
           }
           mark('summary');
           if(combined&&input.withBoard===true)desk.board=current;
-          if(identity)return desk;
+          if(identity){
+            if(timed&&input.diagnostics===true)measuredDesk=desk;
+            return desk;
+          }
         }
       }
       catch(e) {
@@ -1724,8 +1728,13 @@ function classPlanner_(input, boundBook) {
     return withRoutines(next);
   } finally {
     lock.releaseLock();
-    if(timed&&typeof console!=='undefined'&&typeof console.info==='function')
-      console.info(JSON.stringify({type:'planner.ms',path,total:Date.now()-started,stages}));
+    if(timed){
+      mark('release');
+      const timing={total:Date.now()-started,stages};
+      if(measuredDesk)measuredDesk.plannerMs=timing;
+      if(typeof console!=='undefined'&&typeof console.info==='function')
+        console.info(JSON.stringify({type:'planner.ms',path,...timing}));
+    }
   }
 }
 

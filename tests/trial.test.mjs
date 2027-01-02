@@ -32,6 +32,7 @@ test('student construction progress uses the saved daily rate and excludes perso
     const {state,run}=setup();
     const auth={mode:'student',seatNo:'01',pwd:'1234'};
     const day=taipei().slice(0,10);
+    state.sheets['班務工作'].push(['每日','檢查文具','1234567']);
     state.sheets['班務日結'].push([day,0,0,0,0,String(rate)]);
     const view=run('campusDesk',auth);
     assert.ok(view.workVersion);
@@ -154,6 +155,16 @@ test('teacher-only holiday shifts do not consume turns and can be cancelled',()=
   assert.match(plan().warning,/均缺席/);
   save([day,'01、02','停用']);
   assert.ok(!plan().days.some(d=>d.temporary));
+});
+test('opt-in timings include only numeric stages on authenticated desks',()=>{
+  const {campus,run}=setup();
+  assert.equal(campus().plannerMs,undefined);
+  assert.equal(run('getClassPlanner',{diagnostics:true}).plannerMs,undefined);
+  assert.throws(()=>campus({diagnostics:true,pass:'bad'}),/通行碼/);
+  const {total,stages}=campus({op:'read',quick:true,diagnostics:true}).plannerMs;
+  assert.ok(Object.values(stages).every(n=>Number.isFinite(n)&&n>=0));
+  assert.ok(total>=Object.values(stages).reduce((a,b)=>a+b,0));
+  assert.deepEqual(Object.keys(stages),['lock','book','sheets','classData','authAndIntake','schedule','routine','homework','weekAndCity','desk','summary','release']);
 });
 test('quick desk preserves teacher totals, officer rights and student tasks before a full read',()=>{
   const {state,campus,passwords}=setup();
